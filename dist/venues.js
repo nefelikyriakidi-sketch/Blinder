@@ -33,7 +33,72 @@ const places = [
 
 const extraPhotos = [0, 1, 2, 6, 8, 11];
 
-export const venues = places.map(([name, dish, cuisine, vibe, price, description], id) => ({
+const sampleVenues = places.map(([name, dish, cuisine, vibe, price, description], id) => ({
   id, name, dish, cuisine, vibe, price, description,
   photo: id >= 18 ? id - 6 : id < 12 ? id : extraPhotos[id - 12],
 }));
+
+const montmartreVenues = [
+  {
+    id: 30, name: "Le Moulin de la Galette", dish: "Coq au vin", cuisine: "French bistro",
+    vibe: "Historic windmill", description: "French classics at the historic windmill on Rue Lepic.",
+    address: "83 Rue Lepic, 75018 Paris, France", photo: 9,
+    website: "https://moulindelagaletteparis.com/", menu: "https://moulindelagaletteparis.com/menu/",
+  },
+  {
+    id: 31, name: "Le Coq & Fils", dish: "Farm-raised poultry to share", cuisine: "French bistro",
+    vibe: "Shared plates", description: "A Rue Lepic bistro built around French poultry and dishes for sharing.",
+    address: "98 Rue Lepic, 75018 Paris, France", photo: 1,
+    website: "https://lecoq-fils.com/", menu: "https://lecoq-fils.com/a-la-carte/",
+  },
+  {
+    id: 32, name: "La Mascotte", dish: "Oysters and seafood", cuisine: "Seafood brasserie",
+    vibe: "Rue des Abbesses", description: "A Montmartre brasserie with oysters, shellfish and classic French fish dishes.",
+    address: "52 Rue des Abbesses, 75018 Paris, France", photo: 5,
+    website: "https://la-mascotte-montmartre.com/", menu: "https://la-mascotte-montmartre.com/en/carte",
+  },
+  {
+    id: 33, name: "La Couvée", dish: "Regional French cooking", cuisine: "French bistro",
+    vibe: "Near Abbesses", description: "A neighborhood bistro drawing on dishes from different regions of France.",
+    address: "32 Rue Véron, 75018 Paris, France", photo: 9,
+    website: "https://lacouveemontmartre.com/", menu: "https://lacouveemontmartre.com/menu",
+  },
+  {
+    id: 34, name: "Breizh Café Abbesses", dish: "Buckwheat galettes", cuisine: "Breton crêperie",
+    vibe: "Near Abbesses", description: "Breton galettes, sweet crêpes and cider near the Mur des Je t’aime.",
+    address: "93 Rue des Martyrs, 75018 Paris, France", photo: 12,
+    website: "https://www.breizhcafe.com/abbesses",
+  },
+  {
+    id: 35, name: "Café Marlette Montmartre", dish: "Pancakes and specialty coffee", cuisine: "Coffee and brunch",
+    vibe: "House-baked pastries", description: "A café on Rue des Abbesses with brunch and house-baked pastries.",
+    address: "45 Rue des Abbesses, 75018 Paris, France", photo: 12,
+    website: "https://www.marlette.fr/nos-coffee-shops/montmartre-abbesses/",
+  },
+  {
+    id: 36, name: "Simple Coffee Paris", dish: "Specialty coffee and brunch", cuisine: "Coffee and brunch",
+    vibe: "Rue des Martyrs", description: "A specialty coffee shop with a brunch menu on the upper Rue des Martyrs.",
+    address: "78 Rue des Martyrs, 75018 Paris, France", photo: 17,
+    website: "https://www.simplecoffeeparis.com/",
+  },
+  {
+    id: 37, name: "Café des Deux Moulins", dish: "Coffee and crème brûlée", cuisine: "Parisian café",
+    vibe: "Seen in Amélie", description: "The Rue Lepic café featured in Amélie, with coffee, drinks and bistro dishes.",
+    address: "15 Rue Lepic, 75018 Paris, France", photo: 17,
+    website: "https://www.cafedesdeuxmoulins.com/", menu: "https://cafedesdeuxmoulins.fr/fr/services",
+  },
+  {
+    id: 38, name: "Le Vrai Paris", dish: "French bistro classics", cuisine: "Parisian café",
+    vibe: "Terrace", description: "A café and bistro on Rue des Abbesses with a flower-trimmed terrace.",
+    address: "33 Rue des Abbesses, 75018 Paris, France", photo: 17,
+    website: "https://levraiparis-bistrot.com/",
+  },
+];
+
+export const venues = [...sampleVenues, ...montmartreVenues.map(place => {
+  const destination = `${place.name}, ${place.address}`;
+  const search = new URLSearchParams({ api: "1", query: destination });
+  const route = new URLSearchParams({ api: "1", destination });
+  return { ...place, maps: `https://www.google.com/maps/search/?${search}`,
+    directions: `https://www.google.com/maps/dir/?${route}` };
+})];

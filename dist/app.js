@@ -1,4 +1,4 @@
-import { applyAction, createRound, deckFor, member, outingLabels, roomCodePattern, viewOf } from "./round.js";
+import { applyAction, areaLabels, createRound, deckFor, member, outingLabels, roomCodePattern, viewOf } from "./round.js";
 import { venues } from "./venues.js";
 
 const screen = document.querySelector("#screen");
@@ -12,8 +12,10 @@ const sheetTitle = document.querySelector("#sheet-title");
 const sheetBody = document.querySelector("#sheet-body");
 const toast = document.querySelector("#toast");
 const installButton = document.querySelector("#install");
-const requested = new URL(location.href).searchParams.get("room");
+const params = new URL(location.href).searchParams;
+const requested = params.get("room");
 const roomCode = roomCodePattern.test(requested ?? "") ? requested : null;
+const previewArea = params.get("area") === "montmartre" ? "montmartre" : "sample";
 const keyName = (code) => `blinder-room:${code}`;
 const lastRoomKey = "blinder:last-room";
 const guestRoomsKey = "blinder:guest-rooms";
@@ -267,6 +269,11 @@ function friendsMenu() {
   openSheet(title, contents, "friends");
 }
 
+function addAreaOptions(select) {
+  for (const [value, label] of Object.entries(areaLabels)) select.add(new Option(label, value));
+  select.value = previewArea;
+}
+
 function friendRoomForm(friends, testing = false) {
   const form = element("form", undefined, "entry-form friend-picker");
   const name = element("label", "Room name");
@@ -281,6 +288,11 @@ function friendRoomForm(friends, testing = false) {
   outing.name = "outing";
   for (const [value, label] of Object.entries(outingLabels)) outing.add(new Option(label, value));
   outingLabel.append(outing);
+  const where = element("label", "Where");
+  const area = element("select");
+  area.name = "area";
+  addAreaOptions(area);
+  where.append(area);
   const people = element("fieldset");
   people.append(element("legend", "Choose friends"));
   for (const friend of friends) {
@@ -295,7 +307,7 @@ function friendRoomForm(friends, testing = false) {
   }
   const create = element("button", testing ? "Start demo room" : "Create room and invite", "primary");
   create.type = "submit";
-  form.append(name, outingLabel, people, create);
+  form.append(name, outingLabel, where, people, create);
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const selected = new FormData(form).getAll("friend");
@@ -303,13 +315,13 @@ function friendRoomForm(friends, testing = false) {
     if (!title.value.trim()) return accountStatus("Enter a room name.");
     if (testing) {
       sheet.close();
-      startDemo({ title: title.value.trim(), outing: outing.value, friends: selected });
+      startDemo({ title: title.value.trim(), outing: outing.value, area: area.value, friends: selected });
       return;
     }
     create.disabled = true;
     try {
       const { view: next } = await request("./api/rooms", { method: "POST",
-        body: JSON.stringify({ name: account.handle, title: title.value, outing: outing.value, invite: selected }) });
+        body: JSON.stringify({ name: account.handle, title: title.value, outing: outing.value, area: area.value, invite: selected }) });
       location.assign(inviteLink(next.code));
     } catch (error) {
       accountStatus(error.status ? error.message : "Could not create your room. Try again.");
@@ -332,9 +344,9 @@ function guestRoomList() {
 
 function rememberGuestRoom(current) {
   if (!key || current.linked) return;
-  const { code, title, outing, expires } = current;
+  const { code, title, outing, area, expires } = current;
   const saved = guestRoomList().filter(room => room.code !== code && Number.isFinite(room.expires) && room.expires > Date.now());
-  localStorage.setItem(guestRoomsKey, JSON.stringify([{ code, title, outing, expires }, ...saved]));
+  localStorage.setItem(guestRoomsKey, JSON.stringify([{ code, title, outing, area, expires }, ...saved]));
 }
 
 function roomsMenu() {
@@ -403,7 +415,8 @@ function roomsMenu() {
       }, "text-button room-record");
       const winner = venues[room.winner]?.name;
       open.append(element("small", [room.sample && "Sample room",
-        room.created ? dates.format(room.created) : outingLabels[room.outing], winner].filter(Boolean).join(" · ")));
+        room.created ? dates.format(room.created) : outingLabels[room.outing],
+        room.area === "montmartre" && areaLabels[room.area], winner].filter(Boolean).join(" · ")));
       row.append(open);
       list.append(row);
     }
@@ -442,18 +455,24 @@ async function roomDetails(code, guest = false) {
 function showRoomSummary(room) {
   const { code } = room;
   const details = element("dl", undefined, "room-summary");
-  for (const [label, value] of [["Created by", room.creator], ["People", room.people.join(", ")],
-    ["Created", dates.format(room.created)], ["Outing", outingLabels[room.outing]]]) {
+  const fields = [["Created by", room.creator], ["People", room.people.join(", ")],
+    ["Created", dates.format(room.created)], ["Outing", outingLabels[room.outing]]];
+  if (room.area === "montmartre") fields.push(["Where", areaLabels[room.area]]);
+  for (const [label, value] of fields) {
     const line = element("div");
     line.append(element("dt", label), element("dd", value));
     details.append(line);
   }
   const winners = element("ul", undefined, "people");
   for (const winner of [...room.winners].reverse()) {
-    const row = element("li");
-    const place = element("span", venues[winner.place]?.name ?? "Group pick");
-    row.append(place);
-    if (winner.time) row.append(element("small", dates.format(winner.time)));
+    const row = element("li", undefined, "winner-record");
+    const venue = venues[winner.place];
+    if (venue) row.append(photoOf(venue));
+    const info = element("div");
+    info.append(element("strong", venue?.name ?? "Group pick"));
+    if (winner.time) info.append(element("small", dates.format(winner.time)));
+    if (venue?.maps) info.append(...links(venue, [["maps", "Open in Google Maps"]], "text-button"));
+    row.append(info);
     winners.append(row);
   }
   const list = element("ol", undefined, "room-feed");
@@ -462,8 +481,9 @@ function showRoomSummary(room) {
     row.append(element("strong", message.sender), element("p", message.text), element("small", dates.format(message.time)));
     list.append(row);
   }
-  const contents = [details, element("h3", "Previous winners"), winners.children.length ? winners : element("p", "No winner yet."),
-    element("h3", "Room chat"), list.children.length ? list : element("p", "No messages yet.")];
+  const contents = [details, element("h3", "Previous winners"), winners.children.length ? winners : element("p", "No winner yet.")];
+  if (room.area === "montmartre" && room.winners.length) contents.push(element("small", "Illustrative photos", "photo-note"));
+  contents.push(element("h3", "Room chat"), list.children.length ? list : element("p", "No messages yet."));
   if (room.sample) {
     contents.unshift(element("p", "Sample room", "eyebrow"));
   } else if (room.expires > Date.now()) {
@@ -594,10 +614,10 @@ function openChat() {
   refreshFeed();
 }
 
-function links(place, names) {
+function links(place, names, style = "secondary") {
   return names.flatMap(([field, label]) => {
     if (!place[field]) return [];
-    const link = element("a", label, "secondary");
+    const link = element("a", label, field === "directions" ? "primary" : style);
     link.href = place[field];
     link.target = "_blank";
     link.rel = "noopener noreferrer";
@@ -618,11 +638,13 @@ function photoOf(place, className = "") {
 function details(id) {
   const place = venues[id];
   const tags = element("div", undefined, "tags");
-  tags.append(...[place.cuisine, place.vibe, place.price].map((tag) => element("span", tag)));
-  const related = links(place, [["menu", "Menu"], ["instagram", "Instagram"], ["website", "Website"], ["reviews", "Maps reviews"]]);
+  tags.append(...[place.cuisine, place.vibe, place.price].filter(Boolean).map(tag => element("span", tag)));
+  const related = links(place, [["menu", "Menu"], ["instagram", "Instagram"], ["website", "Website"],
+    ["maps", "Open in Google Maps"], ["reviews", "Maps reviews"]]);
   openSheet(place.name, [
     photoOf(place), element("h2", place.dish), element("p", place.description),
-    tags, ...related, element("p", "Sample venue and illustrative photo.", "caption"),
+    ...(place.address ? [element("p", place.address)] : []),
+    tags, ...related, element("p", place.address ? "Illustrative photo." : "Sample venue and illustrative photo.", "caption"),
   ], "picks");
 }
 
@@ -632,6 +654,7 @@ function cardOf(id) {
   const info = element("div", undefined, "card-info");
   const title = element("div");
   title.append(element("h2", place.name), element("p", place.dish));
+  if (place.address) title.append(element("small", "Illustrative photo", "photo-note"));
   info.append(title, button("Details", () => details(id), "text-button details-button"));
   card.append(photoOf(place, "card-photo"), info);
   return card;
@@ -723,7 +746,7 @@ function roomMenu() {
     options.unshift(...inviteControls());
   }
   if (view.host && view.phase === "confirm" && view.canExtend) {
-    options.push(button("Add more sample places", () => {
+    options.push(button("Add more places", () => {
       sheet.close();
       act({ type: "extend" });
     }, "secondary"));
@@ -747,7 +770,8 @@ function showMatches(current) {
 
 function render() {
   refreshRoomMenu();
-  outingChip.textContent = view ? outingLabels[view.outing] : "";
+  outingChip.textContent = !view ? "" : view.area === "montmartre"
+    ? `${outingLabels[view.outing]} · Montmartre` : outingLabels[view.outing];
   screen.replaceChildren();
   if (!view) {
     screen.append(document.querySelector("#home").content.cloneNode(true));
@@ -755,10 +779,12 @@ function render() {
     installButton.hidden = !installPrompt;
     const outing = screen.querySelector("#outing");
     for (const [value, label] of Object.entries(outingLabels)) outing.add(new Option(label, value));
+    addAreaOptions(screen.querySelector("#area"));
     if (roomCode) {
       screen.querySelector("h1").textContent = "Join your friends.";
       screen.querySelector("#join-submit").textContent = "Join the room →";
       screen.querySelector("#outing-field").hidden = true;
+      screen.querySelector("#area-field").hidden = true;
       screen.querySelector(".form-fields").classList.add("joining");
     }
     screen.querySelector("#join-form").addEventListener("submit", join);
@@ -812,9 +838,9 @@ function render() {
 
   if (view.phase === "empty") {
     screen.append(panel("No match this round", [
-      element("p", view.canExtend ? "You can look through more sample places." : "Start another round whenever you’re ready."),
+      element("p", view.canExtend ? "You can look through more places." : "Start another round whenever you’re ready."),
       ...(view.host ? [view.canExtend
-        ? button("Add more sample places", () => act({ type: "extend" }))
+        ? button("Add more places", () => act({ type: "extend" }))
         : button("Start another round", restart)] : [element("p", "Waiting for the host.")]),
     ]));
     return;
@@ -825,8 +851,10 @@ function render() {
   screen.append(heading, cardOf(view.proposal));
   const actions = element("section", undefined, "confirm-actions");
   if (view.phase === "done") {
-    actions.append(...links(venues[view.proposal], [["directions", "Get directions"], ["booking", "Book a table"]]));
-    actions.append(element("p", "Everyone who voted agreed. This is a sample venue.", "caption"));
+    const winner = venues[view.proposal];
+    if (winner.address) actions.append(element("p", winner.address));
+    actions.append(...links(winner, [["directions", "Get directions"], ["maps", "Open in Google Maps"], ["booking", "Book a table"]]));
+    actions.append(element("p", winner.address ? "Everyone who voted agreed." : "Everyone who voted agreed. This is a sample venue.", "caption"));
     if (view.host) actions.append(button("Start another round", restart, "secondary"));
   } else {
     const confirm = (choice) => act({ type: "confirm", place: view.proposal, choice });
@@ -884,9 +912,10 @@ async function join(event) {
   const data = new FormData(form);
   const name = data.get("name");
   const outing = data.get("outing");
+  const area = data.get("area");
   try {
     const { key: newKey, view: next } = await request(roomCode ? `./api/rooms/${roomCode}` : "./api/rooms", {
-      method: "POST", body: JSON.stringify(roomCode ? { type: "join", name } : { name, outing }),
+      method: "POST", body: JSON.stringify(roomCode ? { type: "join", name } : { name, outing, area }),
     });
     if (newKey) {
       key = newKey;
@@ -909,8 +938,9 @@ async function join(event) {
 function startDemo(settings = demo?.settings ?? {}) {
   const host = member("solo", "You");
   const outing = settings.outing ?? demo?.room.outing ?? screen.querySelector("#outing")?.value ?? "any";
-  const deck = deckFor(outing);
-  const room = createRound(host, outing);
+  const area = settings.area ?? demo?.room.area ?? screen.querySelector("#area")?.value ?? previewArea;
+  const deck = deckFor(outing, area);
+  const room = createRound(host, outing, area);
   room.title = settings.title ?? "";
   room.members.push(...(settings.friends ?? demoFriends).map((name, index) => member(`friend-${index + 1}`, name)));
   applyAction(room, host, { type: "start" });

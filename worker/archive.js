@@ -5,9 +5,10 @@ export function archiveStatements(db, room, code, revision, state, created) {
   const guard = "r.code = ? AND r.revision = ? AND r.state = ?";
   return [
     db.prepare(`
-      INSERT INTO room_archives (code, title, outing, creator, people, created_at, expires_at, updated_at, winners, activity)
+      INSERT INTO room_archives (code, title, outing, area, creator, people, created_at, expires_at, updated_at, winners, activity)
       SELECT r.code, coalesce(json_extract(r.state, '$.title'), ''),
-             coalesce(json_extract(r.state, '$.outing'), 'any'), json_extract(r.state, '$.members[0].name'),
+             coalesce(json_extract(r.state, '$.outing'), 'any'), coalesce(json_extract(r.state, '$.area'), 'sample'),
+             json_extract(r.state, '$.members[0].name'),
              (SELECT json_group_array(json_extract(p.value, '$.name')) FROM json_each(r.state, '$.members') p),
              ?, r.expires_at, ?,
              ?,
@@ -79,7 +80,7 @@ export async function handleArchive(request, db, id, { bodyOf, json, lifetime })
   if (request.method !== "GET") throw new RoundError("Room not found.", 404);
   if (code) {
     const room = await db.prepare(`
-      SELECT a.code, a.title, a.outing, a.creator, a.people, a.created_at AS created, a.expires_at AS expires, a.winners
+      SELECT a.code, a.title, a.outing, a.area, a.creator, a.people, a.created_at AS created, a.expires_at AS expires, a.winners
       FROM room_archives a JOIN room_archive_members m ON a.code = m.code
       WHERE a.code = ? AND m.account_id = ?
     `).bind(code, id).first();
@@ -94,7 +95,7 @@ export async function handleArchive(request, db, id, { bodyOf, json, lifetime })
   const checkedAt = Date.now();
   const [threads, updates, seen] = await Promise.all([
     db.prepare(`
-      SELECT a.code, a.title, a.outing, a.created_at AS created, a.expires_at AS expires,
+      SELECT a.code, a.title, a.outing, a.area, a.created_at AS created, a.expires_at AS expires,
              json_extract(a.winners, '$[#-1].place') AS winner
       FROM room_archives a JOIN room_archive_members m ON a.code = m.code
       WHERE m.account_id = ? ORDER BY a.updated_at DESC

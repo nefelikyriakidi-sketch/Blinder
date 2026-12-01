@@ -15,7 +15,7 @@ Serve the Blinder PWA and synchronize shared rounds across browsers.
 ## Local Contracts
 
 - Use the room revision when writing to keep simultaneous votes consistent.
-- Validate the host’s outing when creating a room. Rooms created before outing selection use the mixed deck.
+- Validate the host’s area and outing when creating a room and keep both in its saved summary. Older rooms use sample venues and fall back to the mixed deck when the outing is absent.
 - Return only the caller's private selections and group-level outcomes. Keep room keys out of invite links and API responses for other participants.
 - Allow chat and activity only for room participants. Keep the latest 50 entries in each feed and omit the identity behind an anonymous rejection.
 - Guest room links and codes expire 24 hours after creation. Save room history for signed-in participants and recover still-stored rooms created before archival. Apply storage changes via `../drizzle/`.

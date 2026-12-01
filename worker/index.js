@@ -1,4 +1,4 @@
-import { RoundError, applyAction, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomCodePattern, roomTitle, viewOf } from "../dist/round.js";
+import { RoundError, applyAction, areaLabels, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomCodePattern, roomTitle, viewOf } from "../dist/round.js";
 import { accountOf, handleAccount, invitedName, prepareRoomInvites } from "./profiles.js";
 import { archiveStatements, handleArchive } from "./archive.js";
 
@@ -93,8 +93,12 @@ async function handleApi(request, db, context) {
     if (typeof outing !== "string" || !Object.hasOwn(outingLabels, outing)) {
       throw new RoundError("Choose a supported outing.", 400);
     }
+    const area = body.area ?? "sample";
+    if (typeof area !== "string" || !Object.hasOwn(areaLabels, area)) {
+      throw new RoundError("Choose a supported area.", 400);
+    }
     const { key, person } = await makeMember(body.name, accountId);
-    const room = createRound(person, outing);
+    const room = createRound(person, outing, area);
     if (body.title) room.title = roomTitle(body.title);
     const now = Date.now();
     const expires = now + ROOM_LIFETIME;

@@ -1,6 +1,7 @@
 export const roomCodePattern = /^(?:[a-f0-9]{12}|[a-f0-9]{16})$/;
 export const outingLabels = { any: "Anything", coffee: "Coffee", brunch: "Brunch", lunch: "Lunch", dinner: "Dinner", drinks: "Drinks" };
-const decks = {
+export const areaLabels = { sample: "Sample venues", montmartre: "Montmartre, Paris" };
+const sampleDecks = {
   any: [0, 1, 2, 18, 11, 3, 24, 4, 19, 5, 25, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23, 26, 27, 28, 29],
   coffee: [23, 21, 22, 18],
   brunch: [18, 19, 20, 21, 22, 23],
@@ -8,8 +9,17 @@ const decks = {
   dinner: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16],
   drinks: [11, 24, 25, 26, 27, 28, 29, 17],
 };
-export const deckFor = (outing) => decks[outing ?? "any"];
-const available = (round) => deckFor(round.outing).filter((id) => !round.order.includes(id));
+const montmartreMeals = [30, 31, 32, 33, 34, 37, 38];
+const montmartreDecks = {
+  any: [30, 31, 32, 33, 34, 35, 36, 37, 38],
+  coffee: [35, 36, 37, 38],
+  brunch: [35, 36, 37],
+  lunch: montmartreMeals,
+  dinner: montmartreMeals,
+  drinks: [30, 32, 37, 38],
+};
+export const deckFor = (outing, area) => (area === "montmartre" ? montmartreDecks : sampleDecks)[outing ?? "any"];
+const available = (round) => deckFor(round.outing, round.area).filter((id) => !round.order.includes(id));
 
 export class RoundError extends Error {
   constructor(message, status = 409) {
@@ -32,9 +42,9 @@ export function member(id, name, tokenHash, accountId) {
   return { id, name, tokenHash, accountId, paused: false, votes: {}, favorite: null, agreed: false };
 }
 
-export function createRound(host, outing = "any") {
+export function createRound(host, outing = "any", area = "sample") {
   return {
-    host: host.id, members: [host], title: "", outing, phase: "lobby", order: [],
+    host: host.id, members: [host], title: "", outing, area, phase: "lobby", order: [],
     shortlist: [], rejected: [], proposal: null, notice: "", extended: false,
     messages: [], activity: [], winners: [],
   };
@@ -141,7 +151,7 @@ export function applyAction(round, person, action) {
       if (round.phase !== "lobby" || round.members.length < 2) {
         throw new RoundError("Invite at least one friend to start.");
       }
-      round.order = shuffle(deckFor(round.outing)).slice(0, 12);
+      round.order = shuffle(deckFor(round.outing, round.area)).slice(0, 12);
       round.phase = "swipe";
       recordActivity(round, "Swiping is open.");
       break;
@@ -158,7 +168,7 @@ export function applyAction(round, person, action) {
     }
     case "extend":
       if (!["empty", "confirm"].includes(round.phase) || round.extended || !available(round).length) {
-        throw new RoundError("All sample places have been shown.");
+        throw new RoundError("All places in this deck have been shown.");
       }
       round.order.push(...shuffle(available(round)).slice(0, 6));
       round.extended = true;
@@ -170,7 +180,7 @@ export function applyAction(round, person, action) {
       break;
     case "restart":
       if (!["done", "empty"].includes(round.phase)) throw new RoundError("This round is still open.");
-      Object.assign(round, createRound(round.members[0], round.outing), {
+      Object.assign(round, createRound(round.members[0], round.outing, round.area), {
         members: round.members.map(({ id, name, tokenHash, accountId }) => member(id, name, tokenHash, accountId)),
         title: round.title ?? "",
         activity: round.activity ?? [],
@@ -187,7 +197,8 @@ export function applyAction(round, person, action) {
 export function viewOf(round, person, code, revision, expires) {
   const active = voters(round);
   return {
-    code, revision, expires, phase: round.phase, host: round.host === person.id, outing: round.outing ?? "any",
+    code, revision, expires, phase: round.phase, host: round.host === person.id,
+    outing: round.outing ?? "any", area: round.area ?? "sample",
     title: round.title ?? "",
     name: person.name, paused: person.paused, linked: Boolean(person.accountId),
     people: round.members.map(({ id, name, paused }) => ({ id, name, paused })),
