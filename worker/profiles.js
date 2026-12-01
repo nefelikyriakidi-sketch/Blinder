@@ -1,4 +1,4 @@
-import { RoundError } from "../dist/round.js";
+import { RoundError, roomCodePattern } from "../dist/round.js";
 
 export function accountOf(request) {
   const id = request.headers.get("oai-authenticated-user-id");
@@ -112,7 +112,7 @@ async function changeFriendship(db, id, other, type) {
 }
 
 async function inviteFriend(db, request, id, other, code, hash) {
-  if (typeof code !== "string" || !/^[a-f0-9]{12}$/.test(code)) throw new RoundError("Select an active room.", 400);
+  if (typeof code !== "string" || !roomCodePattern.test(code)) throw new RoundError("Select an active room.", 400);
   const hostKey = request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{32})$/)?.[1];
   const row = await db.prepare("SELECT state FROM rooms WHERE code = ? AND expires_at > ?")
     .bind(code, Date.now()).first();

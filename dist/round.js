@@ -1,3 +1,4 @@
+export const roomCodePattern = /^(?:[a-f0-9]{12}|[a-f0-9]{16})$/;
 export const outingLabels = { any: "Anything", coffee: "Coffee", brunch: "Brunch", lunch: "Lunch", dinner: "Dinner", drinks: "Drinks" };
 const decks = {
   any: [0, 1, 2, 18, 11, 3, 24, 4, 19, 5, 25, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23, 26, 27, 28, 29],

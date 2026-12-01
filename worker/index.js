@@ -1,10 +1,11 @@
-import { RoundError, applyAction, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomTitle, viewOf } from "../dist/round.js";
+import { RoundError, applyAction, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomCodePattern, roomTitle, viewOf } from "../dist/round.js";
 import { accountOf, handleAccount, invitedName, prepareRoomInvites } from "./profiles.js";
 import { archiveStatements, handleArchive } from "./archive.js";
 
 const ROOM_LIFETIME = 24 * 60 * 60 * 1000;
 const MAX_MEMBERS = 12;
 const token = () => crypto.randomUUID().replaceAll("-", "");
+const hex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 
 function json(value, status = 200) {
   return Response.json(value, {
@@ -21,7 +22,7 @@ function nickname(value) {
 
 async function hash(value) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return hex(new Uint8Array(digest));
 }
 
 async function makeMember(name, accountId) {
@@ -59,6 +60,26 @@ async function bodyOf(request) {
   throw new RoundError("Invalid action.", 400);
 }
 
+async function saveNewRoom(db, room, accountId, handles, now, expires) {
+  const serialized = JSON.stringify(room);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = hex(crypto.getRandomValues(new Uint8Array(8)));
+    const reserve = db.prepare("INSERT INTO room_codes (code) VALUES (?)").bind(code);
+    const insert = db.prepare("INSERT INTO rooms (code, expires_at, state) VALUES (?, ?, ?)")
+      .bind(code, expires, serialized);
+    const invites = await prepareRoomInvites(db, accountId, code, handles, now);
+    const archive = archiveStatements(db, room, code, 0, serialized, now);
+    try {
+      await db.batch([reserve, insert, ...archive, ...invites]);
+      return code;
+    } catch (error) {
+      const reserved = await db.prepare("SELECT code FROM room_codes WHERE code = ?").bind(code).first();
+      if (!reserved) throw error;
+    }
+  }
+  throw new RoundError("Could not create a room. Try again.", 503);
+}
+
 async function handleApi(request, db, context) {
   if (!db) throw new RoundError("Shared rooms are temporarily unavailable. You can still try the solo demo.", 503);
   const path = new URL(request.url).pathname;
@@ -75,16 +96,9 @@ async function handleApi(request, db, context) {
     const { key, person } = await makeMember(body.name, accountId);
     const room = createRound(person, outing);
     if (body.title) room.title = roomTitle(body.title);
-    const code = token().slice(0, 12);
     const now = Date.now();
     const expires = now + ROOM_LIFETIME;
-    const serialized = JSON.stringify(room);
-    const insert = db.prepare("INSERT INTO rooms (code, expires_at, state) VALUES (?, ?, ?)")
-      .bind(code, expires, serialized);
-    const invites = await prepareRoomInvites(db, accountId, code, body.invite, now);
-    const archive = archiveStatements(db, room, code, 0, serialized, now);
-    if (archive.length || invites.length) await db.batch([insert, ...archive, ...invites]);
-    else await insert.run();
+    const code = await saveNewRoom(db, room, accountId, body.invite, now, expires);
     context.waitUntil(db.prepare(`
       DELETE FROM rooms WHERE expires_at < ? AND (
         EXISTS (SELECT 1 FROM room_archives a WHERE a.code = rooms.code)
@@ -94,9 +108,9 @@ async function handleApi(request, db, context) {
     return json({ ...(!accountId ? { key } : {}), view: viewOf(room, person, code, 0, expires) }, 201);
   }
 
-  const match = path.match(/^\/api\/rooms\/([a-f0-9]{12})$/);
-  if (!match || !["GET", "POST"].includes(request.method)) throw new RoundError("Room not found.", 404);
-  const code = match[1];
+  const prefix = "/api/rooms/";
+  const code = path.startsWith(prefix) ? path.slice(prefix.length) : "";
+  if (!roomCodePattern.test(code) || !["GET", "POST"].includes(request.method)) throw new RoundError("Room not found.", 404);
   const action = request.method === "POST" ? await bodyOf(request) : null;
   const directInvite = action?.type === "accept-invite";
   const joining = directInvite || action?.type === "join";

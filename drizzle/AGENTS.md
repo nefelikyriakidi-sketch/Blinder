@@ -2,12 +2,13 @@
 
 ## Purpose
 
-Define the D1 schema for rooms, profiles, friendships, invitations, room archives, and notification read receipts.
+Define the D1 schema for room codes, rooms, profiles, friendships, invitations, room archives, and notification read receipts.
 
 ## Local Contracts
 
 - Append a migration for each schema change and register it in `meta/_journal.json`.
 - Preserve applied migrations. Keep sample venue records and room data outside this directory.
+- Keep issued code reservations independent of live rooms so room cleanup leaves them intact.
 
 ## Verification
 

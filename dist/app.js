@@ -1,4 +1,4 @@
-import { applyAction, createRound, deckFor, member, outingLabels, viewOf } from "./round.js";
+import { applyAction, createRound, deckFor, member, outingLabels, roomCodePattern, viewOf } from "./round.js";
 import { venues } from "./venues.js";
 
 const screen = document.querySelector("#screen");
@@ -13,12 +13,24 @@ const sheetBody = document.querySelector("#sheet-body");
 const toast = document.querySelector("#toast");
 const installButton = document.querySelector("#install");
 const requested = new URL(location.href).searchParams.get("room");
-const roomCode = /^[a-f0-9]{12}$/.test(requested ?? "") ? requested : null;
+const roomCode = roomCodePattern.test(requested ?? "") ? requested : null;
 const keyName = (code) => `blinder-room:${code}`;
 const lastRoomKey = "blinder:last-room";
 const guestRoomsKey = "blinder:guest-rooms";
 const roomLifetime = 24 * 60 * 60 * 1000;
 const demoFriends = ["Alex", "Jo"];
+const sampleStart = Date.UTC(2026, 10, 28, 8, 30);
+const sampleRoom = {
+  code: "sample-room", title: "Alex’s birthday brunch", sample: true, outing: "brunch",
+  creator: "Alex", people: [...demoFriends, "You"], created: sampleStart, expires: sampleStart + roomLifetime,
+  winner: 18,
+  winners: [{ place: 22, time: sampleStart + 18 * 60000 }, { place: 18, time: sampleStart + 28 * 60000 }],
+  messages: [
+    { sender: "Alex", text: "Birthday brunch! I’m free after 11.", time: sampleStart + 60000 },
+    { sender: "Jo", text: "Saturday Club looks good. Shall we say 11:30?", time: sampleStart + 29 * 60000 },
+    { sender: "You", text: "11:30 works. See you there!", time: sampleStart + 31 * 60000 },
+  ],
+};
 let key = roomCode ? localStorage.getItem(keyName(roomCode)) : null;
 let view;
 let demo;
@@ -378,25 +390,29 @@ function roomsMenu() {
   for (const room of guestRoomList().filter(room => room.expires > now && localStorage.getItem(keyName(room.code)))) {
     if (!rooms.some(saved => saved.code === room.code)) rooms.push({ ...room, guest: true });
   }
+  if (!rooms.length) contents.push(element("p", "Rooms you create or join will appear here."));
   for (const [heading, group] of [["Active rooms", rooms.filter(room => room.expires > now)],
-    ["Past rooms", rooms.filter(room => room.expires <= now)]]) {
+    ["Past rooms", [...rooms.filter(room => room.expires <= now), sampleRoom]]]) {
     if (!group.length) continue;
     const list = element("ul", undefined, "people");
     for (const room of group) {
       const row = element("li");
-      const open = button(room.title || "Group room", () => roomDetails(room.code, room.guest), "text-button room-record");
+      const open = button(room.title || "Group room", () => {
+        if (room.sample) showRoomSummary(room);
+        else roomDetails(room.code, room.guest);
+      }, "text-button room-record");
       const winner = venues[room.winner]?.name;
-      open.append(element("small", [room.created ? dates.format(room.created) : outingLabels[room.outing], winner].filter(Boolean).join(" · ")));
+      open.append(element("small", [room.sample && "Sample room",
+        room.created ? dates.format(room.created) : outingLabels[room.outing], winner].filter(Boolean).join(" · ")));
       row.append(open);
       list.append(row);
     }
     contents.push(element("h3", heading), list);
   }
-  if (!rooms.length) contents.push(element("p", "Rooms you create or join will appear here."));
   if (!account?.signedIn) contents.push(element("p", "Sign in to keep room history and receive invites from friends."), signInLink("rooms"));
-  contents.push(entryForm("Room code", "e.g. 3CD1-7EA0-52F9", 20, "Join with a code", code => {
+  contents.push(entryForm("Code from your invite", "e.g. 3CD1-7EA0-52F9-B304", 24, "Join with a code", code => {
     const normalized = code.toLowerCase().replace(/[\s-]/g, "");
-    if (!/^[a-f0-9]{12}$/.test(normalized)) return accountStatus("Enter the 12-character code from your invite.");
+    if (!roomCodePattern.test(normalized)) return accountStatus("Check the code on your invite and try again.");
     location.assign(inviteLink(normalized));
   }));
   openSheet("My rooms", contents, "rooms");
@@ -420,6 +436,11 @@ async function roomDetails(code, guest = false) {
     return;
   }
   if (!sheet.open || sheetMode !== mode) return;
+  showRoomSummary(room);
+}
+
+function showRoomSummary(room) {
+  const { code } = room;
   const details = element("dl", undefined, "room-summary");
   for (const [label, value] of [["Created by", room.creator], ["People", room.people.join(", ")],
     ["Created", dates.format(room.created)], ["Outing", outingLabels[room.outing]]]) {
@@ -443,7 +464,9 @@ async function roomDetails(code, guest = false) {
   }
   const contents = [details, element("h3", "Previous winners"), winners.children.length ? winners : element("p", "No winner yet."),
     element("h3", "Room chat"), list.children.length ? list : element("p", "No messages yet.")];
-  if (room.expires > Date.now()) {
+  if (room.sample) {
+    contents.unshift(element("p", "Sample room", "eyebrow"));
+  } else if (room.expires > Date.now()) {
     contents.push(view?.code === code ? button("Open live room", roomMenu) : pageLink("Open live room", inviteLink(code)));
   } else {
     contents.push(button("Rename room", () => {
@@ -460,7 +483,11 @@ async function roomDetails(code, guest = false) {
     }, "secondary"));
   }
   contents.push(button("Back to my rooms", roomsMenu, "text-button"));
-  openSheet(room.title || "Group room", contents, mode);
+  openSheet(room.title || "Group room", contents, `room-summary:${code}`);
+}
+
+function openSampleFromHash() {
+  if (location.hash === "#sample-room") showRoomSummary(sampleRoom);
 }
 
 function inviteFriends() {
@@ -498,7 +525,7 @@ function inviteFriends() {
 
 function inviteControls() {
   const controls = [];
-  const code = element("p", "Room code ", "invite-code");
+  const code = element("p", "Your invite code ", "invite-code");
   code.append(element("code", codeLabel(view.code)));
   controls.push(code);
   if (navigator.share) controls.push(button("Share invite", shareInvite));
@@ -1033,11 +1060,14 @@ window.addEventListener("offline", () => {
   if (!demo) tell("You’re offline. The solo demo is still available from home.");
 });
 window.addEventListener("online", refresh);
+window.addEventListener("hashchange", openSampleFromHash);
 document.addEventListener("visibilitychange", refresh);
 document.addEventListener("visibilitychange", refreshAccount);
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
 render();
+openSampleFromHash();
+if (requested && !roomCode) tell("Check the invite link or ask the host to share it again.");
 refresh();
 refreshAccount();
 setInterval(refresh, 1700);

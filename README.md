@@ -8,9 +8,9 @@ Open [Blinder](https://blinder.clevergoldfinch32.chatgpt.site/) and choose **Try
 
 The sample deck uses fictional places and illustrative food photos. Real venue links can be added to the deck for directions and booking.
 
-Open **My rooms** for invitations, group updates, and rooms you created or joined. Each room summary shows the creator, participants, date, winners, and chat. Signed-in participants keep past rooms across devices. Guests can reopen their active rooms on the same browser.
+Open **My rooms** for invitations, group updates, and rooms you created or joined. Each room summary shows the creator, participants, date, winners, and chat. **Alex’s birthday brunch** is a sample under **Past rooms**. Signed-in participants keep past rooms across devices. Guests can reopen their active rooms on the same browser.
 
-The lobby offers a shareable link and room code. Guests can open the link or enter the code in **My rooms**. Any participant can rename a room. The host can start swiping as soon as another participant joins.
+Blinder automatically generates a unique invite code when you create a room. Guests can open the link or enter the code in **My rooms**. Any participant can rename a room. The host can start swiping as soon as another participant joins.
 
 Choose **My friends** and sign in with ChatGPT to set a username. Select accepted friends when creating a room or invite them from the lobby. They can join straight from their invitation in **My rooms**. Alex and Jo are simulated friends for trying a demo room.
 

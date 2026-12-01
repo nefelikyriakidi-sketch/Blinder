@@ -25,9 +25,9 @@ const rules = await readFile(new URL("dist/round.js", root), "utf8");
 const profiles = await readFile(new URL("worker/profiles.js", root), "utf8");
 const archive = await readFile(new URL("worker/archive.js", root), "utf8");
 const worker = await readFile(new URL("worker/index.js", root), "utf8");
-const profileImport = 'import { RoundError } from "../dist/round.js";';
+const profileImport = 'import { RoundError, roomCodePattern } from "../dist/round.js";';
 const archiveImport = 'import { RoundError, ensurePreviousWinner, roomTitle } from "../dist/round.js";';
-const workerImports = 'import { RoundError, applyAction, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomTitle, viewOf } from "../dist/round.js";\n'
+const workerImports = 'import { RoundError, applyAction, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomCodePattern, roomTitle, viewOf } from "../dist/round.js";\n'
   + 'import { accountOf, handleAccount, invitedName, prepareRoomInvites } from "./profiles.js";\n'
   + 'import { archiveStatements, handleArchive } from "./archive.js";';
 if (!worker.startsWith(workerImports) || !profiles.startsWith(profileImport) || !archive.startsWith(archiveImport)) {
