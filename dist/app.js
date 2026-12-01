@@ -4,7 +4,8 @@ import { venues } from "./venues.js";
 const screen = document.querySelector("#screen");
 const menuButton = document.querySelector("#room-menu");
 const friendsButton = document.querySelector("#friends-menu");
-const rejoinButton = document.querySelector("#rejoin-room");
+const roomsButton = document.querySelector("#rooms-menu");
+const roomNav = document.querySelector("#room-nav");
 const outingChip = document.querySelector("#outing-chip");
 const sheet = document.querySelector("#sheet");
 const sheetTitle = document.querySelector("#sheet-title");
@@ -15,6 +16,9 @@ const requested = new URL(location.href).searchParams.get("room");
 const roomCode = /^[a-f0-9]{12}$/.test(requested ?? "") ? requested : null;
 const keyName = (code) => `blinder-room:${code}`;
 const lastRoomKey = "blinder:last-room";
+const guestRoomsKey = "blinder:guest-rooms";
+const roomLifetime = 24 * 60 * 60 * 1000;
+const demoFriends = ["Alex", "Jo"];
 let key = roomCode ? localStorage.getItem(keyName(roomCode)) : null;
 let view;
 let demo;
@@ -24,6 +28,7 @@ let toastTimer;
 let installPrompt;
 let sheetMode;
 let account;
+let threads;
 let accountPolling = false;
 let accountWriting = false;
 let accountVersion = 0;
@@ -74,7 +79,8 @@ async function copyLink() {
 
 async function shareInvite() {
   try {
-    await navigator.share({ title: view.title || "Join my Blinder room", url: inviteLink() });
+    await navigator.share({ title: view.title || "Join my Blinder room",
+      text: `Blinder room code: ${codeLabel(view.code)}`, url: inviteLink() });
   } catch (error) {
     if (error.name !== "AbortError") await copyLink();
   }
@@ -91,8 +97,11 @@ const feedKey = (feed) => `blinder-read:${view.code}:${feed}`;
 const feedItems = (feed) => view?.[feed] ?? [];
 const unread = (feed) => feedItems(feed).filter((entry) =>
   !entry.mine && entry.id > Number(localStorage.getItem(feedKey(feed)) ?? 0)).length;
-const accountUnread = () => (account?.invites ?? []).filter(invite => !invite.joined).length
-  + (account?.friends ?? []).filter(friend => !friend.accepted && !friend.sent).length;
+const pendingInvites = () => (account?.invites ?? []).filter(invite => !invite.joined);
+const roomsUnread = () => pendingInvites().length
+  + (threads?.updates ?? []).filter(entry => entry.time > threads.seenAt).length;
+const codeLabel = (code) => code.toUpperCase().match(/.{1,4}/g).join("-");
+const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function badge(control, label, count) {
   control.replaceChildren(label);
@@ -101,11 +110,11 @@ function badge(control, label, count) {
 }
 
 function refreshRoomMenu() {
-  friendsButton.hidden = Boolean(view);
-  badge(friendsButton, "Friends", accountUnread());
-  menuButton.hidden = !view || Boolean(demo);
+  badge(friendsButton, "My friends", (account?.friends ?? []).filter(friend => !friend.accepted && !friend.sent).length);
+  badge(roomsButton, "My rooms", roomsUnread());
+  roomNav.hidden = !view || Boolean(demo);
   if (!view || demo) return;
-  badge(menuButton, `Room · ${view.people.length}`, unread("messages") + unread("activity") + accountUnread());
+  badge(menuButton, `Room · ${view.people.length}`, unread("messages") + unread("activity"));
   if (sheetMode === "room" && sheet.open) {
     sheetTitle.textContent = view.title || "Group room";
     for (const control of sheetBody.querySelectorAll("[data-feed]")) {
@@ -121,9 +130,9 @@ function pageLink(label, href, className = "primary") {
   return link;
 }
 
-function signInLink() {
+function signInLink(panel = "friends") {
   const current = new URL(location.href);
-  current.searchParams.set("friends", "1");
+  current.searchParams.set(panel, "1");
   const link = pageLink("Sign in with ChatGPT",
     `/signin-with-chatgpt?return_to=${encodeURIComponent(current.pathname + current.search)}`);
   link.target = "_top";
@@ -159,8 +168,12 @@ function entryForm(label, hint, maxLength, submitLabel, submit, value = "") {
 
 function renameRoom() {
   const form = entryForm("Room name", "e.g. Alex’s birthday", 48, "Save room name", async title => {
-    if (await act({ type: "rename", title })) sheet.close();
-    else accountStatus("Could not save the room name. Try again.");
+    if (await act({ type: "rename", title })) {
+      sheet.close();
+      refreshAccount();
+    } else {
+      accountStatus("Could not save the room name. Try again.");
+    }
   }, view.title);
   openSheet("Name your room", [form]);
 }
@@ -192,11 +205,12 @@ async function accountAction(action) {
 }
 
 function friendsMenu() {
-  const title = "Friends & invites";
+  const title = "My friends";
   if (!account?.signedIn) {
     openSheet(title, [
       element("p", "Sign in so your friends and invites follow you across devices. Friends see the Blinder username you choose."),
       signInLink(),
+      button("Try a room with demo friends", () => friendRoomForm(demoFriends, true), "secondary"),
     ], "friends");
     return;
   }
@@ -213,22 +227,6 @@ function friendsMenu() {
     return;
   }
   const contents = [element("p", `You’re @${account.handle}.`)];
-  if (account.invites.length) {
-    const invites = element("ul", undefined, "people account-list");
-    for (const invite of account.invites) {
-      const row = element("li");
-      const label = element("div");
-      label.append(element("strong", invite.title || "Group room"), element("p", `From @${invite.sender}`));
-      const options = element("div", undefined, "account-actions");
-      options.append(pageLink(invite.joined ? "Open room" : "Join room", inviteLink(invite.code), "text-button"));
-      if (!invite.joined) options.append(button("Dismiss", async () => {
-        if (await accountAction({ type: "dismiss-invite", code: invite.code })) friendsMenu();
-      }, "text-button"));
-      row.append(label, options);
-      invites.append(row);
-    }
-    contents.push(element("h3", "Room invites"), invites);
-  }
   if (account.friends.length) {
     const people = element("ul", undefined, "people account-list");
     for (const friend of account.friends) {
@@ -248,10 +246,221 @@ function friendsMenu() {
     }
     contents.push(element("h3", "Friends"), people);
   }
+  const friends = account.friends.filter(friend => friend.accepted);
+  if (friends.length) contents.push(button("Create room with friends", () => friendRoomForm(friends.map(friend => friend.handle))));
   contents.push(entryForm("Friend’s username", "e.g. @alex", 21, "Send friend request", async handle => {
     if (await accountAction({ type: "add-friend", handle })) friendsMenu();
-  }), signOut);
+  }), element("h3", "Demo friends"),
+  button("Try a room with Alex and Jo", () => friendRoomForm(demoFriends, true), "secondary"), signOut);
   openSheet(title, contents, "friends");
+}
+
+function friendRoomForm(friends, testing = false) {
+  const form = element("form", undefined, "entry-form friend-picker");
+  const name = element("label", "Room name");
+  const title = element("input");
+  title.name = "title";
+  title.maxLength = 48;
+  title.required = true;
+  title.placeholder = "e.g. Alex’s birthday";
+  name.append(title);
+  const outingLabel = element("label", "Outing");
+  const outing = element("select");
+  outing.name = "outing";
+  for (const [value, label] of Object.entries(outingLabels)) outing.add(new Option(label, value));
+  outingLabel.append(outing);
+  const people = element("fieldset");
+  people.append(element("legend", "Choose friends"));
+  for (const friend of friends) {
+    const label = element("label", undefined, "contact-choice");
+    const check = element("input");
+    check.type = "checkbox";
+    check.name = "friend";
+    check.value = friend;
+    check.checked = testing;
+    label.append(check, testing ? friend : `@${friend}`);
+    people.append(label);
+  }
+  const create = element("button", testing ? "Start demo room" : "Create room and invite", "primary");
+  create.type = "submit";
+  form.append(name, outingLabel, people, create);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const selected = new FormData(form).getAll("friend");
+    if (!selected.length) return accountStatus("Choose at least one friend.");
+    if (!title.value.trim()) return accountStatus("Enter a room name.");
+    if (testing) {
+      sheet.close();
+      startDemo({ title: title.value.trim(), outing: outing.value, friends: selected });
+      return;
+    }
+    create.disabled = true;
+    try {
+      const { view: next } = await request("./api/rooms", { method: "POST",
+        body: JSON.stringify({ name: account.handle, title: title.value, outing: outing.value, invite: selected }) });
+      location.assign(inviteLink(next.code));
+    } catch (error) {
+      accountStatus(error.status ? error.message : "Could not create your room. Try again.");
+      create.disabled = false;
+    }
+  });
+  openSheet(testing ? "New demo room" : "New room", [form, button("Back to my friends", friendsMenu, "text-button")]);
+}
+
+function guestRoomList() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(guestRoomsKey)); } catch {}
+  const rooms = Array.isArray(saved) ? saved : [];
+  const last = localStorage.getItem(lastRoomKey);
+  if (last && localStorage.getItem(keyName(last)) && !rooms.some(room => room.code === last)) {
+    rooms.push({ code: last, title: "Recent room", expires: Infinity });
+  }
+  return rooms;
+}
+
+function rememberGuestRoom(current) {
+  if (!key || current.linked) return;
+  const { code, title, outing, expires } = current;
+  const saved = guestRoomList().filter(room => room.code !== code && Number.isFinite(room.expires) && room.expires > Date.now());
+  localStorage.setItem(guestRoomsKey, JSON.stringify([{ code, title, outing, expires }, ...saved]));
+}
+
+function roomsMenu() {
+  const contents = [];
+  const invites = pendingInvites();
+  if (invites.length) {
+    const list = element("ul", undefined, "people account-list");
+    for (const invite of invites) {
+      const row = element("li");
+      const label = element("div");
+      label.append(element("strong", invite.title || "Group room"), element("p", `Invited by @${invite.sender}`));
+      const options = element("div", undefined, "account-actions");
+      const join = button("Join", async () => {
+        join.disabled = true;
+        try {
+          await request(`./api/rooms/${invite.code}`, { method: "POST", body: JSON.stringify({ type: "accept-invite" }) });
+          location.assign(inviteLink(invite.code));
+        } catch (error) {
+          accountStatus(error.status ? error.message : "Could not join this room. Try again.");
+          join.disabled = false;
+        }
+      }, "text-button");
+      options.append(join, button("Dismiss", async () => {
+        if (await accountAction({ type: "dismiss-invite", code: invite.code })) roomsMenu();
+      }, "text-button"));
+      row.append(label, options);
+      list.append(row);
+    }
+    contents.push(element("h3", "Invitations"), list);
+  }
+  const updates = (threads?.updates ?? []).filter(entry => entry.time > threads.seenAt);
+  if (updates.length) {
+    const list = element("ul", undefined, "room-feed");
+    for (const entry of updates) {
+      const row = element("li");
+      row.append(button(entry.title || "Group room", () => roomDetails(entry.code), "text-button"), element("p", entry.text));
+      list.append(row);
+    }
+    contents.push(element("h3", "New room activity"), list, button("Mark activity as read", async () => {
+      try {
+        const { seenAt } = await request("./api/threads", { method: "POST", body: JSON.stringify({ through: threads.checkedAt }) });
+        threads.seenAt = Math.max(seenAt, threads.seenAt);
+        refreshRoomMenu();
+        roomsMenu();
+      } catch {
+        accountStatus("Could not mark activity as read. Try again.");
+      }
+    }, "text-button"));
+  }
+  const rooms = (threads?.chats ?? []).map(room => room.code === view?.code
+    ? { ...room, title: view.title, winner: view.winners.at(-1)?.place } : room);
+  const now = Date.now();
+  for (const room of guestRoomList().filter(room => room.expires > now && localStorage.getItem(keyName(room.code)))) {
+    if (!rooms.some(saved => saved.code === room.code)) rooms.push({ ...room, guest: true });
+  }
+  for (const [heading, group] of [["Active rooms", rooms.filter(room => room.expires > now)],
+    ["Past rooms", rooms.filter(room => room.expires <= now)]]) {
+    if (!group.length) continue;
+    const list = element("ul", undefined, "people");
+    for (const room of group) {
+      const row = element("li");
+      const open = button(room.title || "Group room", () => roomDetails(room.code, room.guest), "text-button room-record");
+      const winner = venues[room.winner]?.name;
+      open.append(element("small", [room.created ? dates.format(room.created) : outingLabels[room.outing], winner].filter(Boolean).join(" · ")));
+      row.append(open);
+      list.append(row);
+    }
+    contents.push(element("h3", heading), list);
+  }
+  if (!rooms.length) contents.push(element("p", "Rooms you create or join will appear here."));
+  if (!account?.signedIn) contents.push(element("p", "Sign in to keep room history and receive invites from friends."), signInLink("rooms"));
+  contents.push(entryForm("Room code", "e.g. 3CD1-7EA0-52F9", 20, "Join with a code", code => {
+    const normalized = code.toLowerCase().replace(/[\s-]/g, "");
+    if (!/^[a-f0-9]{12}$/.test(normalized)) return accountStatus("Enter the 12-character code from your invite.");
+    location.assign(inviteLink(normalized));
+  }));
+  openSheet("My rooms", contents, "rooms");
+}
+
+async function roomDetails(code, guest = false) {
+  const mode = `room-summary:${code}`;
+  openSheet("Room summary", [element("p", "Loading room…"), button("Back to my rooms", roomsMenu, "text-button")], mode);
+  let room;
+  try {
+    if (guest) {
+      const guestKey = localStorage.getItem(keyName(code));
+      const { view: current } = await request(`./api/rooms/${code}`, { headers: { Authorization: `Bearer ${guestKey}` } });
+      room = { ...current, creator: current.people[0]?.name, people: current.people.map(person => person.name),
+        created: current.expires - roomLifetime };
+    } else {
+      room = await request(`./api/threads?room=${code}`);
+    }
+  } catch (error) {
+    if (sheet.open && sheetMode === mode) accountStatus(error.status ? error.message : "Could not load the room. Try again.");
+    return;
+  }
+  if (!sheet.open || sheetMode !== mode) return;
+  const details = element("dl", undefined, "room-summary");
+  for (const [label, value] of [["Created by", room.creator], ["People", room.people.join(", ")],
+    ["Created", dates.format(room.created)], ["Outing", outingLabels[room.outing]]]) {
+    const line = element("div");
+    line.append(element("dt", label), element("dd", value));
+    details.append(line);
+  }
+  const winners = element("ul", undefined, "people");
+  for (const winner of [...room.winners].reverse()) {
+    const row = element("li");
+    const place = element("span", venues[winner.place]?.name ?? "Group pick");
+    row.append(place);
+    if (winner.time) row.append(element("small", dates.format(winner.time)));
+    winners.append(row);
+  }
+  const list = element("ol", undefined, "room-feed");
+  for (const message of room.messages) {
+    const row = element("li");
+    row.append(element("strong", message.sender), element("p", message.text), element("small", dates.format(message.time)));
+    list.append(row);
+  }
+  const contents = [details, element("h3", "Previous winners"), winners.children.length ? winners : element("p", "No winner yet."),
+    element("h3", "Room chat"), list.children.length ? list : element("p", "No messages yet.")];
+  if (room.expires > Date.now()) {
+    contents.push(view?.code === code ? button("Open live room", roomMenu) : pageLink("Open live room", inviteLink(code)));
+  } else {
+    contents.push(button("Rename room", () => {
+      const form = entryForm("Room name", "e.g. Alex’s birthday", 48, "Save room name", async title => {
+        try {
+          await request(`./api/threads?room=${code}`, { method: "POST", body: JSON.stringify({ title }) });
+          await roomDetails(code);
+          await refreshAccount();
+        } catch (error) {
+          accountStatus(error.status ? error.message : "Could not save your room name. Try again.");
+        }
+      }, room.title);
+      openSheet("Rename room", [form, button("Back to room summary", () => roomDetails(code), "text-button")]);
+    }, "secondary"));
+  }
+  contents.push(button("Back to my rooms", roomsMenu, "text-button"));
+  openSheet(room.title || "Group room", contents, mode);
 }
 
 function inviteFriends() {
@@ -283,12 +492,15 @@ function inviteFriends() {
   } else {
     contents.push(element("p", "Add a friend by their Blinder username. You can invite them after they accept."));
   }
-  contents.push(button("Friends & invites", friendsMenu, "secondary"));
+  contents.push(button("My friends", friendsMenu, "secondary"));
   openSheet("Invite friends", contents, "invite-friends");
 }
 
 function inviteControls() {
   const controls = [];
+  const code = element("p", "Room code ", "invite-code");
+  code.append(element("code", codeLabel(view.code)));
+  controls.push(code);
   if (navigator.share) controls.push(button("Share invite", shareInvite));
   controls.push(button("Copy invite link", copyLink, navigator.share ? "secondary" : "primary"));
   if (view.host) controls.push(button("Invite friends", inviteFriends, "secondary"));
@@ -384,7 +596,7 @@ function details(id) {
   openSheet(place.name, [
     photoOf(place), element("h2", place.dish), element("p", place.description),
     tags, ...related, element("p", "Sample venue and illustrative photo.", "caption"),
-  ]);
+  ], "picks");
 }
 
 function cardOf(id) {
@@ -471,10 +683,17 @@ function roomMenu() {
     control.dataset.label = label;
     feeds.append(control);
   }
-  const options = [feeds, peopleList(view.host), button("Friends & invites", friendsMenu, "text-button")];
+  const options = [feeds, peopleList(view.host), button("Rename room", renameRoom, "text-button")];
+  if (account?.signedIn && !view.linked && key) options.push(button("Save to my rooms", async () => {
+    if (await act({ type: "link-account" })) {
+      localStorage.removeItem(keyName(view.code));
+      key = null;
+      roomMenu();
+      refreshAccount();
+    }
+  }, "secondary"));
   if (view.phase === "lobby") {
     options.unshift(...inviteControls());
-    if (view.host) options.push(button("Rename room", renameRoom, "text-button"));
   }
   if (view.host && view.phase === "confirm" && view.canExtend) {
     options.push(button("Add more sample places", () => {
@@ -496,15 +715,11 @@ function showMatches(current) {
     item.append(open);
     list.append(item);
   }
-  openSheet("Other matches", [list]);
+  openSheet("Other matches", [list], "picks");
 }
 
 function render() {
   refreshRoomMenu();
-  const lastRoom = localStorage.getItem(lastRoomKey);
-  rejoinButton.hidden = Boolean(view || roomCode) || !lastRoom || !localStorage.getItem(keyName(lastRoom));
-  if (!rejoinButton.hidden) rejoinButton.href = inviteLink(lastRoom);
-  outingChip.hidden = !view;
   outingChip.textContent = view ? outingLabels[view.outing] : "";
   screen.replaceChildren();
   if (!view) {
@@ -520,7 +735,7 @@ function render() {
       screen.querySelector(".form-fields").classList.add("joining");
     }
     screen.querySelector("#join-form").addEventListener("submit", join);
-    screen.querySelector("#try-demo").addEventListener("click", startDemo);
+    screen.querySelector("#try-demo").addEventListener("click", () => startDemo());
     return;
   }
   installButton.hidden = true;
@@ -533,7 +748,8 @@ function render() {
     start.disabled = !canStart;
     start.setAttribute("aria-describedby", hint.id);
     screen.append(panel(view.title || "Group room", [
-      ...(view.host ? [button(view.title ? "Rename room" : "Name room", renameRoom, "text-button room-name-button"), hint] : []),
+      button(view.title ? "Rename room" : "Name room", renameRoom, "text-button room-name-button"),
+      ...(view.host ? [hint] : []),
       peopleList(),
       ...inviteControls(),
       ...(view.host ? [start] : [
@@ -602,7 +818,7 @@ function render() {
 
 async function request(path, options = {}) {
   const headers = { ...options.headers };
-  if (key) headers.Authorization = `Bearer ${key}`;
+  if (key && !headers.Authorization) headers.Authorization = `Bearer ${key}`;
   if (options.body) headers["Content-Type"] = "application/json";
   const response = await fetch(path, { ...options, headers, cache: "no-store" });
   const result = await response.json();
@@ -615,7 +831,8 @@ function update(next) {
   const previous = view;
   const changed = previous && (next.phase !== previous.phase || next.proposal !== previous.proposal);
   view = next;
-  if (changed && sheet.open && !["messages", "activity"].includes(sheetMode)) sheet.close();
+  if (!demo) rememberGuestRoom(next);
+  if (changed && sheet.open && sheetMode === "picks") sheet.close();
   const scene = ({ revision, activity, messages, ...visible }) => JSON.stringify(visible);
   if (!previous || scene(previous) !== scene(next)) render();
   refreshFeed();
@@ -649,10 +866,11 @@ async function join(event) {
       localStorage.setItem(keyName(next.code), key);
     }
     checkedRoom = null;
-    localStorage.setItem(lastRoomKey, next.code);
+    if (newKey) localStorage.setItem(lastRoomKey, next.code);
     update(next);
     history.replaceState(null, "", inviteLink());
     screen.focus();
+    refreshAccount();
   } catch (error) {
     tell(error.status ? error.message : "Could not connect. Try again or open the solo demo.");
   } finally {
@@ -661,12 +879,13 @@ async function join(event) {
   }
 }
 
-function startDemo() {
+function startDemo(settings = demo?.settings ?? {}) {
   const host = member("solo", "You");
-  const outing = demo?.room.outing ?? screen.querySelector("#outing")?.value ?? "any";
+  const outing = settings.outing ?? demo?.room.outing ?? screen.querySelector("#outing")?.value ?? "any";
   const deck = deckFor(outing);
   const room = createRound(host, outing);
-  room.members.push(member("friend-1", "Sam"), member("friend-2", "Jo"));
+  room.title = settings.title ?? "";
+  room.members.push(...(settings.friends ?? demoFriends).map((name, index) => member(`friend-${index + 1}`, name)));
   applyAction(room, host, { type: "start" });
   room.order = deck.slice(0, 12);
   const liked = new Set(deck.filter((_, index) => index % 4 !== 3));
@@ -674,7 +893,7 @@ function startDemo() {
     friend.votes = Object.fromEntries(deck.map((id) => [id, liked.has(id) ? "like" : "pass"]));
     friend.favorite = deck[index * 2];
   }
-  demo = { room, host };
+  demo = { room, host, settings };
   view = viewOf(room, host, "demo", 0);
   render();
   screen.focus();
@@ -718,7 +937,7 @@ async function refresh() {
   polling = true;
   try {
     const { view: next } = await request(`./api/rooms/${code}`);
-    localStorage.setItem(lastRoomKey, code);
+    if (key && !next.linked) localStorage.setItem(lastRoomKey, code);
     update(next);
   } catch (error) {
     if (error.status === 401 || error.status === 404) {
@@ -745,17 +964,36 @@ async function refreshAccount() {
     const next = await request("./api/account");
     if (version !== accountVersion) return;
     const changed = JSON.stringify(next) !== JSON.stringify(account);
-    const alerted = accountUnread();
+    const alerted = roomsUnread();
     account = next;
+    let updated = false;
+    if (next.signedIn) {
+      try {
+        const latest = await request("./api/threads");
+        if (version === accountVersion) {
+          latest.seenAt = Math.max(latest.seenAt, threads?.seenAt ?? 0);
+          updated = JSON.stringify({ ...latest, checkedAt: 0 }) !== JSON.stringify(threads && { ...threads, checkedAt: 0 });
+          threads = latest;
+        }
+      } catch {
+        // Keep the last room list available if history is temporarily unreachable.
+      }
+    } else {
+      threads = null;
+    }
     refreshRoomMenu();
-    if (changed && accountUnread() > alerted && previouslyLoaded && !sheet.open) tell("You have a new update in Friends.");
+    if (roomsUnread() > alerted && previouslyLoaded && !sheet.open) tell("You have a new update in My rooms.");
     const url = new URL(location.href);
-    if (url.searchParams.has("friends")) {
-      url.searchParams.delete("friends");
+    const panel = ["friends", "rooms"].find(name => url.searchParams.has(name));
+    if (panel) {
+      url.searchParams.delete(panel);
       history.replaceState(null, "", url);
-      friendsMenu();
+      if (panel === "friends") friendsMenu();
+      else roomsMenu();
     } else if (changed && sheet.open && sheetMode === "friends" && !sheetBody.querySelector("input")?.value) {
       friendsMenu();
+    } else if ((changed || updated) && sheet.open && sheetMode === "rooms" && !sheetBody.querySelector("input")?.value) {
+      roomsMenu();
     }
     const nicknameInput = screen.querySelector("#nickname");
     if (nicknameInput && !nicknameInput.value && account.handle) nicknameInput.value = account.handle;
@@ -781,6 +1019,10 @@ installButton.addEventListener("click", async () => {
 });
 menuButton.addEventListener("click", roomMenu);
 friendsButton.addEventListener("click", friendsMenu);
+roomsButton.addEventListener("click", () => {
+  roomsMenu();
+  refreshAccount();
+});
 document.addEventListener("keydown", (event) => {
   if (sheet.open || view?.phase !== "swipe" || view.next === null || event.repeat) return;
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;

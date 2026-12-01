@@ -35,7 +35,7 @@ export function createRound(host, outing = "any") {
   return {
     host: host.id, members: [host], title: "", outing, phase: "lobby", order: [],
     shortlist: [], rejected: [], proposal: null, notice: "", extended: false,
-    messages: [], activity: [],
+    messages: [], activity: [], winners: [],
   };
 }
 
@@ -51,6 +51,21 @@ export function recordActivity(round, text) {
   appendTo(round.activity ??= [], { text });
 }
 
+export function roomTitle(value) {
+  const title = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  if (!title || title.length > 48) throw new RoundError("Enter a room name up to 48 characters.", 400);
+  return title;
+}
+
+export function ensurePreviousWinner(round) {
+  if (round.phase !== "done" || round.winners?.length || round.proposal == null) return;
+  const confirmed = round.activity?.findLast(entry => entry.text === "The group agreed on a place.");
+  if (confirmed) {
+    round.winners = [{ id: 1, time: confirmed.time, place: round.proposal,
+      people: voters(round).map(person => person.name) }];
+  }
+}
+
 function advanceProposal(round) {
   for (const person of round.members) person.agreed = false;
   round.proposal = round.shortlist[0] ?? null;
@@ -62,6 +77,7 @@ function settle(round) {
   const active = voters(round);
   if (round.phase === "confirm" && active.every((person) => person.agreed)) {
     round.phase = "done";
+    appendTo(round.winners ??= [], { place: round.proposal, people: active.map(person => person.name) });
     recordActivity(round, "The group agreed on a place.");
   }
   if (round.phase !== "swipe" || !active.every((person) => finished(round, person))) return;
@@ -75,6 +91,14 @@ function settle(round) {
 
 export function applyAction(round, person, action) {
   const host = person.id === round.host;
+  if (action.type === "rename") {
+    const title = roomTitle(action.title);
+    if (round.title !== title) {
+      round.title = title;
+      recordActivity(round, `${person.name} renamed the room to ${title}.`);
+    }
+    return;
+  }
   if (action.type === "message") {
     const text = typeof action.text === "string" ? action.text.trim() : "";
     if (!text || text.length > 300) throw new RoundError("Enter a message up to 300 characters.", 400);
@@ -112,13 +136,6 @@ export function applyAction(round, person, action) {
   }
   if (!host) throw new RoundError("The host controls the round.", 403);
   switch (action.type) {
-    case "rename": {
-      if (round.phase !== "lobby") throw new RoundError("Rename the room from the lobby.");
-      const title = typeof action.title === "string" ? action.title.trim().replace(/\s+/g, " ") : "";
-      if (!title || title.length > 48) throw new RoundError("Enter a room name up to 48 characters.", 400);
-      round.title = title;
-      break;
-    }
     case "start":
       if (round.phase !== "lobby" || round.members.length < 2) {
         throw new RoundError("Invite at least one friend to start.");
@@ -157,6 +174,7 @@ export function applyAction(round, person, action) {
         title: round.title ?? "",
         activity: round.activity ?? [],
         messages: round.messages ?? [],
+        winners: round.winners ?? [],
       });
       recordActivity(round, "The host opened another round.");
       break;
@@ -165,12 +183,12 @@ export function applyAction(round, person, action) {
   }
 }
 
-export function viewOf(round, person, code, revision) {
+export function viewOf(round, person, code, revision, expires) {
   const active = voters(round);
   return {
-    code, revision, phase: round.phase, host: round.host === person.id, outing: round.outing ?? "any",
+    code, revision, expires, phase: round.phase, host: round.host === person.id, outing: round.outing ?? "any",
     title: round.title ?? "",
-    name: person.name, paused: person.paused,
+    name: person.name, paused: person.paused, linked: Boolean(person.accountId),
     people: round.members.map(({ id, name, paused }) => ({ id, name, paused })),
     active: active.length,
     swiped: Object.keys(person.votes).length, total: round.order.length,
@@ -180,6 +198,7 @@ export function viewOf(round, person, code, revision) {
     matches: round.shortlist.slice(0, 3), notice: round.notice,
     canExtend: !round.extended && available(round).length > 0,
     activity: round.activity ?? [],
+    winners: round.winners ?? [],
     messages: (round.messages ?? []).map(({ memberId, ...message }) => ({ ...message, mine: memberId === person.id })),
   };
 }

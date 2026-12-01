@@ -11,13 +11,28 @@ for (const file of (await readdir(migrations)).filter(name => name.endsWith(".sq
 }
 
 const DB = {
+  async batch(statements) {
+    database.exec("BEGIN");
+    try {
+      const results = statements.map(statement => statement.execute());
+      database.exec("COMMIT");
+      return results;
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  },
   prepare(sql) {
     const statement = database.prepare(sql);
-    return { bind: (...params) => ({
-      first: () => statement.get(...params),
-      all: () => ({ results: statement.all(...params) }),
-      run: async () => ({ meta: statement.run(...params) }),
-    }) };
+    return { bind: (...params) => {
+      const execute = () => ({ meta: statement.run(...params) });
+      return {
+        first: () => statement.get(...params),
+        all: () => ({ results: statement.all(...params) }),
+        run: async () => execute(),
+        execute,
+      };
+    } };
   },
 };
 const port = Number(process.argv[2] ?? 8093);

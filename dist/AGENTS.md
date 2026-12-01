@@ -17,9 +17,10 @@ This folder contains the framework-free browser interface and the sample venue d
 - The host sets Anything, Coffee, Brunch, Lunch, Dinner, or Drinks when creating a room. Filter both the opening deck and any added cards by that outing.
 - Use the original overlapping photo cards on the homepage. The intro names brunch, lunch, dinner, and drinks and explains that friends swipe to agree where to go.
 - Show the same group recommendation to all participants. Keeping other matches open for browsing leaves the current confirmation intact.
-- Put chat, activity, and unread counts in the room menu. Let returning participants rejoin their most recent room from the same browser.
-- Let the host name the room and share an invite from the lobby. Explain when the lobby is waiting for its second participant.
-- Offer optional sign-in in Friends. Use Blinder usernames for friend requests and show invitations from accepted friends in that menu.
+- Keep My friends and My rooms visible in the header. Use Blinder usernames for friend requests and room creation with accepted friends. Label Alex and Jo as demo friends and use the solo deck for their votes.
+- Put direct invitations, room activity, and active and past rooms in My rooms. Order room details with creator, members, creation date and winners above chat. Keep active guest rooms visible on the browser that joined.
+- Offer signed-in friends direct joining from an invitation. Provide a shareable guest link and code in the lobby and code entry in My rooms.
+- Let joined participants rename a room. Explain when the lobby is waiting for its second participant. Keep live chat and voting controls in the current room.
 - Use text nodes for nicknames and room content. Use venue links for directions and booking when real links are available.
 - Keep asset and service-worker URLs relative. Update the precache list and increment the cache version when cached files change. Keep live room responses out of the cache.
 - Treat `server/` as generated Worker output.
@@ -28,3 +29,4 @@ This folder contains the framework-free browser interface and the sample venue d
 
 - Check the solo demo and installability at a phone-sized viewport.
 - Verify outing selection, a movable favorite, anonymous rejection, offline reopening, and a shared round across three independent browser sessions.
+- Check direct invites, guest code entry, and room summaries with independent signed-in and guest sessions.

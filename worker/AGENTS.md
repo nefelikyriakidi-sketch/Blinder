@@ -8,6 +8,7 @@ Serve the Blinder PWA and synchronize shared rounds across browsers.
 
 - `index.js` validates room requests, authenticates individual participants by bearer key, and stores state in D1.
 - `profiles.js` uses Sites account identity for usernames, accepted friendships, and direct invites.
+- `archive.js` indexes saved rooms by signed-in member and serves summaries, chat history, and activity notifications.
 - `build.mjs` bundles the browser assets and shared round rules into the Sites Worker.
 - `dev.mjs` runs the same Worker locally with an in-memory SQLite database.
 
@@ -17,11 +18,13 @@ Serve the Blinder PWA and synchronize shared rounds across browsers.
 - Validate the host’s outing when creating a room. Rooms created before outing selection use the mixed deck.
 - Return only the caller's private selections and group-level outcomes. Keep room keys out of invite links and API responses for other participants.
 - Allow chat and activity only for room participants. Keep the latest 50 entries in each feed and omit the identity behind an anonymous rejection.
-- Room links expire 24 hours after creation. Apply storage changes via `../drizzle/`.
-- Only the host can rename a room or invite signed-in friends while joining is open. Store a site-scoped account ID and chosen handle for profiles. Keep sign-in email and account IDs out of browser responses.
+- Guest room links and codes expire 24 hours after creation. Save room history for signed-in participants and recover still-stored rooms created before archival. Apply storage changes via `../drizzle/`.
+- Let any joined member rename a live room and any saved member rename an expired room. Only the host can send direct invites while joining is open. Require an accepted friendship for sending and receiving direct invites. Use a site-scoped account ID and chosen handle and keep sign-in email and account IDs out of browser responses.
+- Archive membership, room summaries, winners, and messages transactionally with live room changes. Keep archived data readable by signed-in members only.
 - Publish build output to the existing Sites project. Keep authored code in the GitHub repository.
 
 ## Verification
 
 - Run `node worker/build.mjs` from the repository root and check the generated Worker.
 - Verify a host and two guests can finish the same round without exposing individual votes.
+- Verify direct invitations and access to archived rooms after live play has expired.

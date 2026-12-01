@@ -32,6 +32,9 @@ body {
 }
 
 .top { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; min-height: 48px; margin-bottom: 1rem; }
+.main-nav, .room-nav { display: flex; align-items: center; gap: .2rem; }
+.main-nav .text-button { padding-inline: .5rem; white-space: nowrap; }
+.room-nav { flex-basis: 100%; justify-content: flex-end; }
 .wordmark { display: inline-flex; gap: .5rem; align-items: center; text-decoration: none; color: var(--brand); font-weight: 850; font-size: 1.4rem; letter-spacing: -.07em; margin-right: auto; }
 .logo { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 13px; background: var(--brand); color: #fff9f3; font: italic 700 1.5rem Georgia, serif; }
 h1, h2, p { margin: 0; }
@@ -163,6 +166,17 @@ dialog::backdrop { background: #27141a77; backdrop-filter: blur(3px); }
 .sheet-top { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin-bottom: .85rem; }
 #sheet-body { display: grid; gap: .8rem; }
 #sheet-body h3 { margin: 0; font-size: 1rem; }
+.room-summary { display: grid; gap: .5rem; margin: 0; }
+.room-summary div { display: grid; grid-template-columns: 6rem 1fr; gap: .5rem; }
+.room-summary dt { color: var(--muted); }
+.room-summary dd { margin: 0; overflow-wrap: anywhere; }
+.room-record { text-align: start; overflow-wrap: anywhere; }
+.room-record small { display: block; color: var(--muted); font-weight: 500; }
+.friend-picker fieldset { display: grid; gap: .25rem; margin: 0; padding: 0; border: 0; }
+.friend-picker label.contact-choice { display: flex; align-items: center; gap: .6rem; padding: .5rem; min-height: 44px; }
+.friend-picker input[type="checkbox"] { width: 1.2rem; height: 1.2rem; min-height: 0; padding: 0; accent-color: var(--brand); }
+.invite-code { text-align: center; }
+.invite-code code { color: var(--brand); font-weight: 750; letter-spacing: .05em; }
 .entry-form, .entry-form label { display: grid; gap: .45rem; }
 .account-list li { flex-wrap: wrap; overflow-wrap: anywhere; }
 .account-actions { display: flex; flex-wrap: wrap; gap: .1rem; }

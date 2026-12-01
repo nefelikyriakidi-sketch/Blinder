@@ -16,10 +16,14 @@
     <div class="app">
       <header class="top">
         <a class="wordmark" href="./" aria-label="Blinder home"><span class="logo" aria-hidden="true">b.</span> blinder</a>
-        <span class="outing-chip" id="outing-chip" hidden></span>
-        <button class="text-button" id="friends-menu" type="button">Friends</button>
-        <a class="text-button" id="rejoin-room" hidden>Rejoin room</a>
-        <button class="text-button" id="room-menu" type="button" hidden>Room</button>
+        <nav class="main-nav" aria-label="Blinder">
+          <button class="text-button" id="friends-menu" type="button">My friends</button>
+          <button class="text-button" id="rooms-menu" type="button">My rooms</button>
+        </nav>
+        <div class="room-nav" id="room-nav" hidden>
+          <span class="outing-chip" id="outing-chip"></span>
+          <button class="text-button" id="room-menu" type="button">Room</button>
+        </div>
         <button class="text-button" id="install" type="button" hidden>Install</button>
       </header>
       <main id="screen" tabindex="-1"></main>

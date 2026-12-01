@@ -8,11 +8,11 @@ Open [Blinder](https://blinder.clevergoldfinch32.chatgpt.site/) and choose **Try
 
 The sample deck uses fictional places and illustrative food photos. Real venue links can be added to the deck for directions and booking.
 
-Open **Room** for group chat and in-app activity. **Rejoin room** on the homepage opens the most recent active room on that browser. Room chat and activity expire with the room.
+Open **My rooms** for invitations, group updates, and rooms you created or joined. Each room summary shows the creator, participants, date, winners, and chat. Signed-in participants keep past rooms across devices. Guests can reopen their active rooms on the same browser.
 
-In the lobby, choose **Name room** and share the invite link. The host can start swiping as soon as another participant joins.
+The lobby offers a shareable link and room code. Guests can open the link or enter the code in **My rooms**. Any participant can rename a room. The host can start swiping as soon as another participant joins.
 
-Choose **Friends** and sign in with ChatGPT to set a Blinder username. After a friend accepts your request, **Invite friends** in a room lobby sends them an in-app invite. Blinder stores your chosen username and a site-specific sign-in ID so friends and invites follow you across devices.
+Choose **My friends** and sign in with ChatGPT to set a username. Select accepted friends when creating a room or invite them from the lobby. They can join straight from their invitation in **My rooms**. Alex and Jo are simulated friends for trying a demo room.
 
 On iPhone, use Safari’s Share menu and choose **Add to Home Screen**. On Android, use Chrome’s **Install app** or **Add to home screen**. The app and solo demo can reopen offline after the first online visit.
 

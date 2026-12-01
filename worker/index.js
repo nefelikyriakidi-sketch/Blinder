@@ -1,5 +1,6 @@
-import { RoundError, applyAction, createRound, member, outingLabels, recordActivity, viewOf } from "../dist/round.js";
-import { accountOf, handleAccount } from "./profiles.js";
+import { RoundError, applyAction, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomTitle, viewOf } from "../dist/round.js";
+import { accountOf, handleAccount, invitedName, prepareRoomInvites } from "./profiles.js";
+import { archiveStatements, handleArchive } from "./archive.js";
 
 const ROOM_LIFETIME = 24 * 60 * 60 * 1000;
 const MAX_MEMBERS = 12;
@@ -63,6 +64,7 @@ async function handleApi(request, db, context) {
   const path = new URL(request.url).pathname;
   if (path === "/api/account") return handleAccount(request, db, { bodyOf, hash, json });
   const accountId = accountOf(request);
+  if (path === "/api/threads") return handleArchive(request, db, accountId, { bodyOf, json, lifetime: ROOM_LIFETIME });
 
   if (path === "/api/rooms" && request.method === "POST") {
     const body = await bodyOf(request);
@@ -72,51 +74,85 @@ async function handleApi(request, db, context) {
     }
     const { key, person } = await makeMember(body.name, accountId);
     const room = createRound(person, outing);
+    if (body.title) room.title = roomTitle(body.title);
     const code = token().slice(0, 12);
     const now = Date.now();
-    await db.prepare("INSERT INTO rooms (code, expires_at, state) VALUES (?, ?, ?)")
-      .bind(code, now + ROOM_LIFETIME, JSON.stringify(room)).run();
-    context.waitUntil(db.prepare("DELETE FROM rooms WHERE expires_at < ?").bind(now).run().catch(() => {}));
-    return json({ key, view: viewOf(room, person, code, 0) }, 201);
+    const expires = now + ROOM_LIFETIME;
+    const serialized = JSON.stringify(room);
+    const insert = db.prepare("INSERT INTO rooms (code, expires_at, state) VALUES (?, ?, ?)")
+      .bind(code, expires, serialized);
+    const invites = await prepareRoomInvites(db, accountId, code, body.invite, now);
+    const archive = archiveStatements(db, room, code, 0, serialized, now);
+    if (archive.length || invites.length) await db.batch([insert, ...archive, ...invites]);
+    else await insert.run();
+    context.waitUntil(db.prepare(`
+      DELETE FROM rooms WHERE expires_at < ? AND (
+        EXISTS (SELECT 1 FROM room_archives a WHERE a.code = rooms.code)
+        OR NOT EXISTS (SELECT 1 FROM json_each(rooms.state, '$.members') m WHERE json_extract(m.value, '$.accountId') IS NOT NULL)
+      )
+    `).bind(now).run().catch(() => {}));
+    return json({ ...(!accountId ? { key } : {}), view: viewOf(room, person, code, 0, expires) }, 201);
   }
 
   const match = path.match(/^\/api\/rooms\/([a-f0-9]{12})$/);
   if (!match || !["GET", "POST"].includes(request.method)) throw new RoundError("Room not found.", 404);
   const code = match[1];
   const action = request.method === "POST" ? await bodyOf(request) : null;
-  const joining = action?.type === "join";
-  const invite = joining ? await makeMember(action.name, accountId) : null;
+  const directInvite = action?.type === "accept-invite";
+  const joining = directInvite || action?.type === "join";
   const authorization = request.headers.get("Authorization") ?? "";
   const key = authorization.match(/^Bearer ([a-f0-9]{32})$/)?.[1];
   if (!joining && !key && !accountId) throw new RoundError("Join this room to continue.", 401);
   const tokenHash = key ? await hash(key) : null;
 
   for (let attempt = 0; attempt < 8; attempt++) {
-    const row = await db.prepare("SELECT revision, state FROM rooms WHERE code = ? AND expires_at > ?")
+    const row = await db.prepare("SELECT revision, state, expires_at FROM rooms WHERE code = ? AND expires_at > ?")
       .bind(code, Date.now()).first();
     if (!row) throw new RoundError("This room is unavailable or has expired.", 404);
     const room = JSON.parse(row.state);
+    ensurePreviousWinner(room);
+    const roomView = (person, revision = row.revision) => viewOf(room, person, code, revision, row.expires_at);
+    const previousActivity = room.activity?.at(-1)?.id;
+    const previousPhase = room.phase;
     let person;
+    let guestKey;
     if (joining) {
       const existing = accountId && room.members.find(candidate => candidate.accountId === accountId);
-      if (existing) return json({ view: viewOf(room, existing, code, row.revision) });
+      if (existing) return json({ view: roomView(existing) });
       if (room.phase !== "lobby") throw new RoundError("The round has already started.");
       if (room.members.length >= MAX_MEMBERS) throw new RoundError("This room is full.");
+      const invite = await makeMember(directInvite ? await invitedName(db, accountId, code) : action.name, accountId);
       person = invite.person;
+      if (!accountId) guestKey = invite.key;
       room.members.push(person);
       recordActivity(room, `${person.name} joined the room.`);
     } else {
-      person = room.members.find((candidate) => candidate.tokenHash === tokenHash
-        || accountId && candidate.accountId === accountId);
+      const savedGuest = key && room.members.find(candidate => candidate.tokenHash === tokenHash
+        && (!candidate.accountId || candidate.accountId === accountId));
+      person = room.members.find(candidate => accountId && candidate.accountId === accountId) || savedGuest;
       if (!person) throw new RoundError("Join this room to continue.", 401);
-      if (!action) return json({ view: viewOf(room, person, code, row.revision) });
-      applyAction(room, person, action);
+      if (!action) return json({ view: roomView(person) });
+      if (action.type === "link-account") {
+        if (!accountId || !key || person.tokenHash !== tokenHash || person.accountId
+          || room.members.some(candidate => candidate.accountId === accountId)) {
+          throw new RoundError("This participant can’t be linked.", 409);
+        }
+        person.accountId = accountId;
+      } else {
+        applyAction(room, person, action);
+      }
     }
 
-    const saved = await db.prepare("UPDATE rooms SET state = ?, revision = revision + 1 WHERE code = ? AND revision = ?")
-      .bind(JSON.stringify(room), code, row.revision).run();
+    const serialized = JSON.stringify(room);
+    const nextRevision = row.revision + 1;
+    const update = db.prepare("UPDATE rooms SET state = ?, revision = revision + 1 WHERE code = ? AND revision = ?")
+      .bind(serialized, code, row.revision);
+    const archiveNeeded = joining || previousPhase !== room.phase || ["rename", "link-account", "message"].includes(action?.type)
+      || previousActivity !== room.activity?.at(-1)?.id;
+    const archive = archiveNeeded ? archiveStatements(db, room, code, nextRevision, serialized, row.expires_at - ROOM_LIFETIME) : [];
+    const [saved] = archive.length ? await db.batch([update, ...archive]) : [await update.run()];
     if (saved.meta.changes) {
-      return json({ ...(joining ? { key: invite.key } : {}), view: viewOf(room, person, code, row.revision + 1) });
+      return json({ ...(guestKey ? { key: guestKey } : {}), view: roomView(person, nextRevision) });
     }
   }
 

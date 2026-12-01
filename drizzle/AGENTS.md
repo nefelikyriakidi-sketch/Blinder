@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the D1 schema for rooms, profiles, friendships, and invitations.
+Define the D1 schema for rooms, profiles, friendships, invitations, room archives, and notification read receipts.
 
 ## Local Contracts
 
