@@ -100,6 +100,12 @@ async function handleApi(request, db, context) {
     const { key, person } = await makeMember(body.name, accountId);
     const room = createRound(person, outing, area);
     if (body.title) room.title = roomTitle(body.title);
+    if (body.inviteMessage !== undefined) {
+      if (typeof body.inviteMessage !== "string" || body.inviteMessage.trim().length > 180) {
+        throw new RoundError("Keep the invite message to 180 characters.", 400);
+      }
+      room.inviteMessage = body.inviteMessage.trim();
+    }
     const now = Date.now();
     const expires = now + ROOM_LIFETIME;
     const code = await saveNewRoom(db, room, accountId, body.invite, now, expires);

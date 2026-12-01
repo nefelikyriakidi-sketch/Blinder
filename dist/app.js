@@ -76,28 +76,40 @@ function inviteLink(code = view.code) {
   return url.href;
 }
 
-async function copyLink() {
+async function copyInvite(value, fullMessage = false) {
   try {
-    await navigator.clipboard.writeText(inviteLink());
-    tell("Invite link copied.");
+    await navigator.clipboard.writeText(value);
+    tell(fullMessage ? "Invitation copied." : "Invite link copied.");
   } catch {
-    const link = element("input");
-    link.value = inviteLink();
+    const link = element(fullMessage ? "textarea" : "input");
+    if (fullMessage) link.rows = 6;
+    link.value = value;
     link.readOnly = true;
-    link.setAttribute("aria-label", "Invite link");
+    link.setAttribute("aria-label", fullMessage ? "Invitation" : "Invite link");
     const select = () => link.select();
-    openSheet("Share this room", [link, button("Select link", select, "secondary")]);
+    openSheet("Share this room", [link, button(fullMessage ? "Select invitation" : "Select link", select, "secondary")]);
     select();
   }
 }
 
-async function shareInvite() {
-  try {
-    await navigator.share({ title: view.title || "Join my Blinder room",
-      text: `Blinder room code: ${codeLabel(view.code)}`, url: inviteLink() });
-  } catch (error) {
-    if (error.name !== "AbortError") await copyLink();
-  }
+function shareInvite() {
+  const title = view.title || "an outing";
+  const url = inviteLink();
+  const text = [`${view.name} invited you to ${title} on Blinder.`, view.inviteMessage,
+    `Room code ${codeLabel(view.code)}`].filter(Boolean).join("\n");
+  const body = encodeURIComponent(text + "\n" + url);
+  const whatsapp = pageLink("WhatsApp", "https://wa.me/?text=" + body, "secondary");
+  whatsapp.target = "_blank";
+  whatsapp.rel = "noopener noreferrer";
+  const preview = element("p", text, "invite-preview");
+  const content = [preview, whatsapp, pageLink("Text message", "sms:?body=" + body, "secondary"),
+    pageLink("Email", `mailto:?subject=${encodeURIComponent("Join " + title + " on Blinder")}&body=${body}`, "secondary")];
+  if (navigator.share) content.push(button("More sharing options", async () => {
+    try { await navigator.share({ title, text, url }); }
+    catch (error) { if (error.name !== "AbortError") tell("Choose a sharing option or copy the link."); }
+  }, "secondary"));
+  content.push(button("Copy invitation", () => copyInvite(text + "\n" + url, true), "text-button"));
+  openSheet("Share invite", content);
 }
 
 function openSheet(title, content, mode) {
@@ -274,6 +286,18 @@ function addAreaOptions(select) {
   select.value = previewArea;
 }
 
+function inviteMessageField() {
+  const details = element("details", undefined, "invite-note");
+  const label = element("label", "Message to your group");
+  const input = element("input");
+  input.name = "inviteMessage";
+  input.maxLength = 180;
+  input.placeholder = "e.g. Meet near Abbesses at 10?";
+  label.append(input);
+  details.append(element("summary", "Add an invite message"), label);
+  return details;
+}
+
 function friendRoomForm(friends, testing = false) {
   const form = element("form", undefined, "entry-form friend-picker");
   const name = element("label", "Room name");
@@ -307,7 +331,7 @@ function friendRoomForm(friends, testing = false) {
   }
   const create = element("button", testing ? "Start demo room" : "Create room and invite", "primary");
   create.type = "submit";
-  form.append(name, outingLabel, where, people, create);
+  form.append(name, outingLabel, where, ...(testing ? [] : [inviteMessageField()]), people, create);
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const selected = new FormData(form).getAll("friend");
@@ -321,7 +345,8 @@ function friendRoomForm(friends, testing = false) {
     create.disabled = true;
     try {
       const { view: next } = await request("./api/rooms", { method: "POST",
-        body: JSON.stringify({ name: account.handle, title: title.value, outing: outing.value, area: area.value, invite: selected }) });
+        body: JSON.stringify({ name: account.handle, title: title.value, outing: outing.value, area: area.value,
+          inviteMessage: form.elements.inviteMessage.value, invite: selected }) });
       location.assign(inviteLink(next.code));
     } catch (error) {
       accountStatus(error.status ? error.message : "Could not create your room. Try again.");
@@ -358,6 +383,7 @@ function roomsMenu() {
       const row = element("li");
       const label = element("div");
       label.append(element("strong", invite.title || "Group room"), element("p", `Invited by @${invite.sender}`));
+      if (invite.inviteMessage) label.append(element("p", invite.inviteMessage));
       const options = element("div", undefined, "account-actions");
       const join = button("Join", async () => {
         join.disabled = true;
@@ -475,19 +501,19 @@ function showRoomSummary(room) {
     row.append(info);
     winners.append(row);
   }
-  const list = element("ol", undefined, "room-feed");
-  for (const message of room.messages) {
-    const row = element("li");
-    row.append(element("strong", message.sender), element("p", message.text), element("small", dates.format(message.time)));
-    list.append(row);
-  }
   const contents = [details, element("h3", "Previous winners"), winners.children.length ? winners : element("p", "No winner yet.")];
   if (room.area === "montmartre" && room.winners.length) contents.push(element("small", "Illustrative photos", "photo-note"));
-  contents.push(element("h3", "Room chat"), list.children.length ? list : element("p", "No messages yet."));
+  if (room.sample || room.expires <= Date.now()) {
+    const list = element("ol", undefined, "room-feed chat-feed");
+    for (const message of room.messages) list.append(chatBubble(message, room.sample && message.sender === "You"));
+    contents.push(element("h3", "Room chat"), list.children.length ? list : element("p", "No messages yet."));
+  } else {
+    contents.push(view?.code === code ? button("Open room chat", openChat) : pageLink("Open room chat", inviteLink(code) + "#chat"));
+  }
   if (room.sample) {
     contents.unshift(element("p", "Sample room", "eyebrow"));
   } else if (room.expires > Date.now()) {
-    contents.push(view?.code === code ? button("Open live room", roomMenu) : pageLink("Open live room", inviteLink(code)));
+    contents.push(view?.code === code ? button("Open live room", roomMenu, "secondary") : pageLink("Open live room", inviteLink(code), "secondary"));
   } else {
     contents.push(button("Rename room", () => {
       const form = entryForm("Room name", "e.g. Alex’s birthday", 48, "Save room name", async title => {
@@ -548,10 +574,20 @@ function inviteControls() {
   const code = element("p", "Your invite code ", "invite-code");
   code.append(element("code", codeLabel(view.code)));
   controls.push(code);
-  if (navigator.share) controls.push(button("Share invite", shareInvite));
-  controls.push(button("Copy invite link", copyLink, navigator.share ? "secondary" : "primary"));
+  controls.push(button("Share invite", shareInvite), button("Copy invite link", () => copyInvite(inviteLink()), "secondary"));
   if (view.host) controls.push(button("Invite friends", inviteFriends, "secondary"));
   return controls;
+}
+
+function chatBubble(message, mine = message.mine) {
+  const item = element("li", undefined, mine ? "own-message" : "");
+  item.append(element("strong", mine ? "You" : message.sender), element("p", message.text));
+  if (message.time) {
+    const stamp = element("time", dates.format(message.time));
+    stamp.dateTime = new Date(message.time).toISOString();
+    item.append(stamp);
+  }
+  return item;
 }
 
 function refreshFeed() {
@@ -562,15 +598,11 @@ function refreshFeed() {
   if (list.dataset.latest === String(latest)) return;
   list.dataset.latest = latest;
   const chat = sheetMode === "messages";
-  const rows = chat ? entries : [...entries].reverse();
-  list.replaceChildren(...rows.map((entry) => {
-    const item = element("li", undefined, chat && entry.mine ? "own-message" : "");
-    if (chat) item.append(element("strong", entry.mine ? "You" : entry.sender));
-    item.append(element("p", entry.text));
-    return item;
-  }));
+  const atBottom = !list.children.length || list.scrollHeight - list.scrollTop - list.clientHeight < 24;
+  const rows = chat ? entries.map(entry => chatBubble(entry)) : [...entries].reverse().map(entry => element("li", entry.text));
+  list.replaceChildren(...rows);
   if (!rows.length) list.append(element("li", chat ? "Say hi to your group." : "No updates yet."));
-  if (chat) list.scrollTop = list.scrollHeight;
+  if (chat && (atBottom || entries.at(-1)?.mine)) list.scrollTop = list.scrollHeight;
   localStorage.setItem(feedKey(sheetMode), String(latest));
   refreshRoomMenu();
 }
@@ -610,7 +642,7 @@ function openChat() {
     send.disabled = false;
     input.focus();
   });
-  openSheet("Room chat", [list, form, button("Back to room", roomMenu, "text-button")], "messages");
+  openSheet(view.title || "Room chat", [list, form, button("Back to room", roomMenu, "text-button")], "messages");
   refreshFeed();
 }
 
@@ -785,8 +817,9 @@ function render() {
       screen.querySelector("#join-submit").textContent = "Join the room →";
       screen.querySelector("#outing-field").hidden = true;
       screen.querySelector("#area-field").hidden = true;
+      screen.querySelector("#room-name-field").hidden = true;
       screen.querySelector(".form-fields").classList.add("joining");
-    }
+    } else screen.querySelector("#join-submit").before(inviteMessageField());
     screen.querySelector("#join-form").addEventListener("submit", join);
     screen.querySelector("#try-demo").addEventListener("click", () => startDemo());
     return;
@@ -802,6 +835,7 @@ function render() {
     start.setAttribute("aria-describedby", hint.id);
     screen.append(panel(view.title || "Group room", [
       button(view.title ? "Rename room" : "Name room", renameRoom, "text-button room-name-button"),
+      ...(view.inviteMessage ? [element("p", view.inviteMessage, "invite-preview")] : []),
       ...(view.host ? [hint] : []),
       peopleList(),
       ...inviteControls(),
@@ -853,7 +887,8 @@ function render() {
   if (view.phase === "done") {
     const winner = venues[view.proposal];
     if (winner.address) actions.append(element("p", winner.address));
-    actions.append(...links(winner, [["directions", "Get directions"], ["maps", "Open in Google Maps"], ["booking", "Book a table"]]));
+    actions.append(...links(winner, [["directions", "Get directions in Google Maps"], ["booking", "Book a table"]]));
+    if (!demo) actions.append(button("Open room chat", openChat, "secondary"));
     actions.append(element("p", winner.address ? "Everyone who voted agreed." : "Everyone who voted agreed. This is a sample venue.", "caption"));
     if (view.host) actions.append(button("Start another round", restart, "secondary"));
   } else {
@@ -892,6 +927,10 @@ function update(next) {
   if (!previous || scene(previous) !== scene(next)) render();
   refreshFeed();
   refreshRoomMenu();
+  if (!previous && !demo && location.hash === "#chat") {
+    history.replaceState(null, "", inviteLink(next.code));
+    openChat();
+  }
   if (!previous || demo || sheet.open) return;
   const message = next.messages?.at(-1);
   const activity = next.activity?.at(-1);
@@ -915,7 +954,9 @@ async function join(event) {
   const area = data.get("area");
   try {
     const { key: newKey, view: next } = await request(roomCode ? `./api/rooms/${roomCode}` : "./api/rooms", {
-      method: "POST", body: JSON.stringify(roomCode ? { type: "join", name } : { name, outing, area }),
+      method: "POST", body: JSON.stringify(roomCode ? { type: "join", name } : {
+        name, outing, area, title: data.get("title").trim(), inviteMessage: data.get("inviteMessage"),
+      }),
     });
     if (newKey) {
       key = newKey;

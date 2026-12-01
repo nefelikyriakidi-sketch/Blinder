@@ -70,7 +70,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .form-fields { display: grid; grid-template-columns: 1.2fr 1fr; gap: .55rem; }
 .form-fields.joining { grid-template-columns: 1fr; }
 .form-fields > div { display: grid; gap: .35rem; min-width: 0; }
-#area-field { grid-column: 1 / -1; }
+.invite-note summary { width: fit-content; padding: .6rem 0; cursor: pointer; color: var(--brand); font-weight: 650; }
+.invite-note label { display: grid; gap: .35rem; }
+.invite-preview { white-space: pre-line; overflow-wrap: anywhere; }
 label { color: var(--ink); font-size: .85rem; font-weight: 750; }
 input, select { width: 100%; min-height: 50px; border: 1px solid var(--line); border-radius: 14px; padding: .72rem .95rem; background: #fffdfa; color: var(--ink); }
 input::placeholder { color: #8b7580; }
@@ -199,6 +201,9 @@ dialog::backdrop { background: #27141a77; backdrop-filter: blur(3px); }
 .room-feed li { padding: .55rem .7rem; border-radius: .8rem; background: #f8eeeb; overflow-wrap: anywhere; }
 .room-feed strong { color: var(--brand); font-size: .8rem; }
 .room-feed .own-message { background: var(--pink); }
+.chat-feed li { justify-self: start; max-width: 88%; border-bottom-left-radius: .2rem; }
+.chat-feed li.own-message { justify-self: end; border-radius: .8rem .8rem .2rem .8rem; }
+.chat-feed time { display: block; margin-top: .2rem; color: var(--muted); font-size: .73rem; }
 .room-feed p { color: var(--ink); }
 .chat-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; }
 .chat-form .chat-status { grid-column: 1 / -1; font-size: .85rem; }

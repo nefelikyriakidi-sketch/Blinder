@@ -201,6 +201,7 @@ export function viewOf(round, person, code, revision, expires) {
     outing: round.outing ?? "any", area: round.area ?? "sample",
     title: round.title ?? "",
     name: person.name, paused: person.paused, linked: Boolean(person.accountId),
+    inviteMessage: round.inviteMessage ?? "",
     people: round.members.map(({ id, name, paused }) => ({ id, name, paused })),
     active: active.length,
     swiped: Object.keys(person.votes).length, total: round.order.length,

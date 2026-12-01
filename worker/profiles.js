@@ -56,6 +56,7 @@ async function accountView(db, id) {
     db.prepare(`
       SELECT i.code, p.handle AS sender, i.created_at AS time, json_extract(r.state, '$.title') AS title,
              json_extract(r.state, '$.outing') AS outing,
+             json_extract(r.state, '$.inviteMessage') AS inviteMessage,
              EXISTS (SELECT 1 FROM json_each(r.state, '$.members') m
                      WHERE json_extract(m.value, '$.accountId') = ?) AS joined
       FROM room_invites i
