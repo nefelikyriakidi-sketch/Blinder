@@ -14,7 +14,7 @@ function handleOf(value) {
 }
 
 const pairOf = (first, second) => [first, second].sort();
-const profileOf = (db, id) => db.prepare("SELECT handle FROM profiles WHERE account_id = ?").bind(id).first();
+const profileOf = (db, id) => db.prepare("SELECT handle, display_name AS displayName, photo FROM profiles WHERE account_id = ?").bind(id).first();
 
 export async function invitedName(db, id, code) {
   const profile = id && await db.prepare(`
@@ -47,7 +47,7 @@ async function accountView(db, id) {
   if (!profile) return { signedIn: true, handle: null };
   const [people, rooms] = await Promise.all([
     db.prepare(`
-      SELECT p.handle, f.accepted, f.requester_id = ? AS sent
+      SELECT p.handle, p.display_name AS displayName, p.photo, f.accepted, f.requester_id = ? AS sent
       FROM friendships f
       JOIN profiles p ON p.account_id = CASE WHEN f.first_id = ? THEN f.second_id ELSE f.first_id END
       WHERE f.first_id = ? OR f.second_id = ?
@@ -56,7 +56,7 @@ async function accountView(db, id) {
     db.prepare(`
       SELECT i.code, p.handle AS sender, i.created_at AS time, json_extract(r.state, '$.title') AS title,
              json_extract(r.state, '$.outing') AS outing,
-             json_extract(r.state, '$.inviteMessage') AS inviteMessage,
+             coalesce(json_extract(r.state, '$.description'),json_extract(r.state, '$.inviteMessage')) AS description,
              EXISTS (SELECT 1 FROM json_each(r.state, '$.members') m
                      WHERE json_extract(m.value, '$.accountId') = ?) AS joined
       FROM room_invites i
@@ -72,7 +72,8 @@ async function accountView(db, id) {
       LIMIT 30
     `).bind(id, id, Date.now(), id).all(),
   ]);
-  return { signedIn: true, handle: profile.handle, friends: people.results, invites: rooms.results };
+  const places = await db.prepare("SELECT id,name,address FROM personal_places WHERE account_id=? ORDER BY name").bind(id).all();
+  return { signedIn: true, ...profile, places: places.results, friends: people.results, invites: rooms.results };
 }
 
 async function setProfile(db, id, value) {
@@ -122,6 +123,7 @@ async function inviteFriend(db, request, id, other, code, hash) {
   if (!host || !(host.accountId === id || hostKey && host.tokenHash === await hash(hostKey))) {
     throw new RoundError("Only the host can send this invite.", 403);
   }
+  if (room.direct) throw new RoundError("This conversation is private.",403);
   if (room.phase !== "lobby") throw new RoundError("Send invites while the room is in the lobby.");
 
   const [first, second] = pairOf(id, other);
@@ -155,6 +157,17 @@ export async function handleAccount(request, db, { bodyOf, hash, json }) {
     if (!await profileOf(db, id)) throw new RoundError("Choose a Blinder username first.");
     if (["add-friend", "accept-friend", "remove-friend"].includes(action.type)) {
       await changeFriendship(db, id, await contact(db, id, action.handle), action.type);
+    } else if (action.type === "appearance") {
+      const {displayName,photo} = action;
+      if (typeof displayName !== "string" || !displayName.trim() || displayName.length > 24 ||
+        typeof photo !== "string" || photo.length > 24000 || (photo && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photo))) throw new RoundError("Check your name and photo.",400);
+      await db.prepare("UPDATE profiles SET display_name=?,photo=? WHERE account_id=?").bind(displayName.trim(),photo,id).run();
+    } else if (action.type === "save-place") {
+      const p=action.place;
+      if (!validSavedPlace(p)) throw new RoundError("Enter a place name and address.",400);
+      await db.prepare("INSERT INTO personal_places(account_id,id,name,address) VALUES(?,?,?,?) ON CONFLICT(account_id,id) DO UPDATE SET name=excluded.name,address=excluded.address").bind(id,p.id,p.name.trim(),p.address.trim()).run();
+    } else if (action.type === "remove-place") {
+      await db.prepare("DELETE FROM personal_places WHERE account_id=? AND id=?").bind(id,String(action.id)).run();
     } else if (action.type === "invite") {
       await inviteFriend(db, request, id, await contact(db, id, action.handle), action.code, hash);
     } else if (action.type === "dismiss-invite") {
@@ -165,4 +178,8 @@ export async function handleAccount(request, db, { bodyOf, hash, json }) {
     }
   }
   return json(await accountView(db, id));
+}
+
+export function validSavedPlace(p) {
+  return typeof p?.name === "string" && p.name.trim().length > 0 && p.name.length <= 80 && typeof p.address === "string" && p.address.trim().length > 0 && p.address.length <= 160 && typeof p.id === "string" && /^[a-z0-9-]{1,48}$/i.test(p.id);
 }

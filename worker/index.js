@@ -1,5 +1,6 @@
 import { RoundError, applyAction, areaLabels, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomCodePattern, roomTitle, viewOf } from "../dist/round.js";
-import { accountOf, handleAccount, invitedName, prepareRoomInvites } from "./profiles.js";
+import { accountOf, handleAccount, invitedName, prepareRoomInvites, validSavedPlace } from "./profiles.js";
+import { validArea } from "../dist/geography.js";
 import { archiveStatements, handleArchive } from "./archive.js";
 
 const ROOM_LIFETIME = 24 * 60 * 60 * 1000;
@@ -45,7 +46,7 @@ async function bodyOf(request) {
     const { value, done } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > 2048) {
+    if (size > (new URL(request.url).pathname === "/api/account" ? 28000 : 8000)) {
       await reader.cancel();
       throw new RoundError("This request is too large.", 413);
     }
@@ -60,7 +61,7 @@ async function bodyOf(request) {
   throw new RoundError("Invalid action.", 400);
 }
 
-async function saveNewRoom(db, room, accountId, handles, now, expires) {
+async function saveNewRoom(db, room, accountId, handles, now, expires, pair) {
   const serialized = JSON.stringify(room);
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = hex(crypto.getRandomValues(new Uint8Array(8)));
@@ -70,9 +71,13 @@ async function saveNewRoom(db, room, accountId, handles, now, expires) {
     const invites = await prepareRoomInvites(db, accountId, code, handles, now);
     const archive = archiveStatements(db, room, code, 0, serialized, now);
     try {
-      await db.batch([reserve, insert, ...archive, ...invites]);
+      await db.batch([reserve, insert, ...archive, ...invites, ...(pair ? [db.prepare("INSERT INTO direct_rooms(first_id,second_id,code) VALUES(?,?,?)").bind(...pair,code)] : [])]);
       return code;
     } catch (error) {
+      if (pair) {
+        const existing = await db.prepare("SELECT code FROM direct_rooms WHERE first_id=? AND second_id=?").bind(...pair).first();
+        if (existing) return existing.code;
+      }
       const reserved = await db.prepare("SELECT code FROM room_codes WHERE code = ?").bind(code).first();
       if (!reserved) throw error;
     }
@@ -87,6 +92,20 @@ async function handleApi(request, db, context) {
   const accountId = accountOf(request);
   if (path === "/api/threads") return handleArchive(request, db, accountId, { bodyOf, json, lifetime: ROOM_LIFETIME });
 
+  if (path === "/api/direct" && request.method === "POST") {
+    if (!accountId) throw new RoundError("Sign in to chat.",401);
+    const {handle} = await bodyOf(request);
+    const other = await db.prepare("SELECT p.account_id AS id,p.handle,p.display_name AS name FROM profiles p JOIN friendships f ON f.first_id=min(?,p.account_id) AND f.second_id=max(?,p.account_id) WHERE f.accepted=1 AND p.handle=?").bind(accountId,accountId,String(handle)).first();
+    if (!other) throw new RoundError("Choose an accepted friend.",403);
+    const pair = [accountId,other.id].sort();
+    const existing = await db.prepare("SELECT code FROM direct_rooms WHERE first_id=? AND second_id=?").bind(...pair).first();
+    if (existing) return json(existing);
+    const me = await db.prepare("SELECT handle,display_name AS name FROM profiles WHERE account_id=?").bind(accountId).first();
+    const room = createRound((await makeMember(me.name || me.handle, accountId)).person,"any","montmartre");
+    room.members.push((await makeMember(other.name || other.handle,other.id)).person);
+    room.direct = true; room.created = Date.now(); room.title = me.handle + " & " + other.handle;
+    return json({code:await saveNewRoom(db,room,accountId,undefined,room.created,253402300799000,pair)});
+  }
   if (path === "/api/rooms" && request.method === "POST") {
     const body = await bodyOf(request);
     const outing = body.outing ?? "any";
@@ -100,11 +119,13 @@ async function handleApi(request, db, context) {
     const { key, person } = await makeMember(body.name, accountId);
     const room = createRound(person, outing, area);
     if (body.title) room.title = roomTitle(body.title);
-    if (body.inviteMessage !== undefined) {
-      if (typeof body.inviteMessage !== "string" || body.inviteMessage.trim().length > 180) {
-        throw new RoundError("Keep the invite message to 180 characters.", 400);
-      }
-      room.inviteMessage = body.inviteMessage.trim();
+    if (body.geometry !== undefined) {
+      if (!validArea(body.geometry) || area !== "montmartre") throw new RoundError("Choose a valid map area.",400);
+      room.geometry = body.geometry;
+    }
+    if (body.places !== undefined) {
+      if (!Array.isArray(body.places) || body.places.length > 12 || !body.places.every(validSavedPlace)) throw new RoundError("Choose up to 12 saved places.",400);
+      room.customPlaces = body.places.map((p,i) => ({id:1000+i,name:p.name.trim(),address:p.address.trim()}));
     }
     const now = Date.now();
     const expires = now + ROOM_LIFETIME;
@@ -143,6 +164,7 @@ async function handleApi(request, db, context) {
     if (joining) {
       const existing = accountId && room.members.find(candidate => candidate.accountId === accountId);
       if (existing) return json({ view: roomView(existing) });
+      if (room.direct) throw new RoundError("Private conversation.",403);
       if (room.phase !== "lobby") throw new RoundError("The round has already started.");
       if (room.members.length >= MAX_MEMBERS) throw new RoundError("This room is full.");
       const invite = await makeMember(directInvite ? await invitedName(db, accountId, code) : action.name, accountId);
@@ -163,7 +185,14 @@ async function handleApi(request, db, context) {
         }
         person.accountId = accountId;
       } else {
-        applyAction(room, person, action);
+        if (action.type === "settings") {
+          if ((!room.direct && room.host !== person.id) || room.phase !== "lobby") throw new RoundError("The host can change the outing before voting.",403);
+          if (!Object.hasOwn(outingLabels,action.outing) || !validArea(action.geometry) || !Array.isArray(action.places) || action.places.length>12 || !action.places.every(validSavedPlace)) throw new RoundError("Check the outing settings.",400);
+          room.outing=action.outing;room.area="montmartre";room.geometry=action.geometry;
+          room.customPlaces ??= [];
+          for(const p of action.places) if(!room.customPlaces.some(x=>x.name===p.name && x.address===p.address))
+            room.customPlaces.push({id:1000+room.customPlaces.length,name:p.name,address:p.address});
+        } else applyAction(room, person, action);
       }
     }
 
@@ -171,9 +200,9 @@ async function handleApi(request, db, context) {
     const nextRevision = row.revision + 1;
     const update = db.prepare("UPDATE rooms SET state = ?, revision = revision + 1 WHERE code = ? AND revision = ?")
       .bind(serialized, code, row.revision);
-    const archiveNeeded = joining || previousPhase !== room.phase || ["rename", "link-account", "message"].includes(action?.type)
+    const archiveNeeded = joining || previousPhase !== room.phase || ["rename", "describe", "settings", "link-account", "message"].includes(action?.type)
       || previousActivity !== room.activity?.at(-1)?.id;
-    const archive = archiveNeeded ? archiveStatements(db, room, code, nextRevision, serialized, row.expires_at - ROOM_LIFETIME) : [];
+    const archive = archiveNeeded ? archiveStatements(db, room, code, nextRevision, serialized, room.created ?? row.expires_at - ROOM_LIFETIME) : [];
     const [saved] = archive.length ? await db.batch([update, ...archive]) : [await update.run()];
     if (saved.meta.changes) {
       return json({ ...(guestKey ? { key: guestKey } : {}), view: roomView(person, nextRevision) });
@@ -214,7 +243,7 @@ export function createWorker(assets) {
           "Content-Type": type,
           "Cache-Control": "public, max-age=0, must-revalidate",
           "X-Content-Type-Options": "nosniff",
-          "Referrer-Policy": "no-referrer",
+          "Referrer-Policy": "strict-origin-when-cross-origin",
         },
       });
     },

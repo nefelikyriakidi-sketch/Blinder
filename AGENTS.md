@@ -83,9 +83,12 @@ When the user requests a durable behavior change, record it here or in the relev
 - Keep the Blinder proof of concept framework-free. Use plain HTML, CSS, and JavaScript. Add focused libraries only when they are needed.
 - Keep the PWA usable in a desktop browser and installable on phones.
 
+- Treat “status” as a request for what works today, what is simulated, and what remains planned.
+
 ## Project Status
 
 - Blinder helps friends agree where to go. The host chooses the outing, and the group sees a matching deck for private swipes, one movable favorite, ranked unanimous matches, and private final confirmation.
+- Keep the designer journey in USER-JOURNEY.md aligned with the public prototype.
 - The prototype offers fictional sample decks and a curated deck of real Montmartre venues with Google Maps links. The photos are illustrative. Test the group decision and Maps handoff on phones before expanding live venue discovery.
 
 ## Blinder PWA

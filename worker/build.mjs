@@ -2,6 +2,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 const root = new URL("../", import.meta.url);
 const types = {
+  "area-map.js":"text/javascript", "geography.js":"text/javascript", "demo-chats.js":"text/javascript", "profile.js":"text/javascript",
+  "leaflet.js":"text/javascript", "leaflet.css":"text/css", "LICENSE-leaflet.txt":"text/plain",
   "index.html": "text/html; charset=utf-8",
   "app.js": "text/javascript; charset=utf-8",
   "round.js": "text/javascript; charset=utf-8",
@@ -21,14 +23,16 @@ for (const [file, type] of Object.entries(types)) {
   assets[`/${file}`] = [type, bytes.toString("base64")];
 }
 
-const rules = await readFile(new URL("dist/round.js", root), "utf8");
+const geography = await readFile(new URL("dist/geography.js",root),"utf8");
+const rules = (await readFile(new URL("dist/round.js", root), "utf8")).replace('import { venueCoordinates, inArea } from "./geography.js";', geography);
 const profiles = await readFile(new URL("worker/profiles.js", root), "utf8");
 const archive = await readFile(new URL("worker/archive.js", root), "utf8");
 const worker = await readFile(new URL("worker/index.js", root), "utf8");
 const profileImport = 'import { RoundError, roomCodePattern } from "../dist/round.js";';
 const archiveImport = 'import { RoundError, ensurePreviousWinner, roomTitle } from "../dist/round.js";';
 const workerImports = 'import { RoundError, applyAction, areaLabels, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomCodePattern, roomTitle, viewOf } from "../dist/round.js";\n'
-  + 'import { accountOf, handleAccount, invitedName, prepareRoomInvites } from "./profiles.js";\n'
+  + 'import { accountOf, handleAccount, invitedName, prepareRoomInvites, validSavedPlace } from "./profiles.js";\n'
+  + 'import { validArea } from "../dist/geography.js";\n'
   + 'import { archiveStatements, handleArchive } from "./archive.js";';
 if (!worker.startsWith(workerImports) || !profiles.startsWith(profileImport) || !archive.startsWith(archiveImport)) {
   throw new Error("Missing shared module imports in Worker source.");

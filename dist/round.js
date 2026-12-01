@@ -1,3 +1,4 @@
+import { venueCoordinates, inArea } from "./geography.js";
 export const roomCodePattern = /^(?:[a-f0-9]{12}|[a-f0-9]{16})$/;
 export const outingLabels = { any: "Anything", coffee: "Coffee", brunch: "Brunch", lunch: "Lunch", dinner: "Dinner", drinks: "Drinks" };
 export const areaLabels = { sample: "Sample venues", montmartre: "Montmartre, Paris" };
@@ -19,7 +20,12 @@ const montmartreDecks = {
   drinks: [30, 32, 37, 38],
 };
 export const deckFor = (outing, area) => (area === "montmartre" ? montmartreDecks : sampleDecks)[outing ?? "any"];
-const available = (round) => deckFor(round.outing, round.area).filter((id) => !round.order.includes(id));
+export function roomDeck(round) {
+  const builtIn = deckFor(round.outing, round.area);
+  const local = round.geometry ? builtIn.filter(id => inArea(round.geometry, venueCoordinates[id])) : builtIn;
+  return [...local, ...(round.customPlaces ?? []).map(place => place.id)];
+}
+const available = (round) => roomDeck(round).filter((id) => !round.order.includes(id));
 
 export class RoundError extends Error {
   constructor(message, status = 409) {
@@ -101,7 +107,11 @@ function settle(round) {
 }
 
 export function applyAction(round, person, action) {
-  const host = person.id === round.host;
+  const host = person.id === round.host || round.direct;
+  if (action.type === "describe") {
+    if (typeof action.text !== "string" || action.text.length > 180) throw new RoundError("Use up to 180 characters.",400);
+    round.description = action.text.trim(); return;
+  }
   if (action.type === "rename") {
     const title = roomTitle(action.title);
     if (round.title !== title) {
@@ -151,7 +161,8 @@ export function applyAction(round, person, action) {
       if (round.phase !== "lobby" || round.members.length < 2) {
         throw new RoundError("Invite at least one friend to start.");
       }
-      round.order = shuffle(deckFor(round.outing, round.area)).slice(0, 12);
+      round.order = shuffle(roomDeck(round)).slice(0, 12);
+      if (!round.order.length) throw new RoundError("No places in this area. Add a place or widen the radius.");
       round.phase = "swipe";
       recordActivity(round, "Swiping is open.");
       break;
@@ -197,11 +208,12 @@ export function applyAction(round, person, action) {
 export function viewOf(round, person, code, revision, expires) {
   const active = voters(round);
   return {
-    code, revision, expires, phase: round.phase, host: round.host === person.id,
+    code, revision, expires, phase: round.phase, host: round.host === person.id || Boolean(round.direct),
     outing: round.outing ?? "any", area: round.area ?? "sample",
     title: round.title ?? "",
     name: person.name, paused: person.paused, linked: Boolean(person.accountId),
-    inviteMessage: round.inviteMessage ?? "",
+    description: round.description ?? round.inviteMessage ?? "", direct: Boolean(round.direct),
+    geometry: round.geometry, customPlaces: round.customPlaces ?? [],
     people: round.members.map(({ id, name, paused }) => ({ id, name, paused })),
     active: active.length,
     swiped: Object.keys(person.votes).length, total: round.order.length,

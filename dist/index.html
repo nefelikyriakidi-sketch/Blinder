@@ -10,6 +10,8 @@
     <link rel="icon" href="./icon-192.png" type="image/png">
     <link rel="apple-touch-icon" href="./apple-touch-icon.png">
     <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./leaflet.css">
+    <script defer src="./leaflet.js"></script>
     <script type="module" src="./app.js"></script>
   </head>
   <body>
@@ -17,8 +19,7 @@
       <header class="top">
         <a class="wordmark" href="./" aria-label="Blinder home"><span class="logo" aria-hidden="true">b.</span> blinder</a>
         <nav class="main-nav" aria-label="Blinder">
-          <button class="text-button" id="friends-menu" type="button">My friends</button>
-          <button class="text-button" id="rooms-menu" type="button">My rooms</button>
+          <button class="text-button nav-trigger" id="nav-menu" aria-label="Open menu" type="button">☰</button>
         </nav>
         <div class="room-nav" id="room-nav" hidden>
           <span class="outing-chip" id="outing-chip"></span>
@@ -62,8 +63,7 @@
               <select id="outing" name="outing"></select>
             </div>
             <div id="area-field">
-              <label for="area">Where</label>
-              <select id="area" name="area"></select>
+              <span>Where</span>
             </div>
           </div>
           <button class="primary" id="join-submit" type="submit">Create a room <span aria-hidden="true">→</span></button>

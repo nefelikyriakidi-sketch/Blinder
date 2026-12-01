@@ -5,17 +5,17 @@ export function archiveStatements(db, room, code, revision, state, created) {
   const guard = "r.code = ? AND r.revision = ? AND r.state = ?";
   return [
     db.prepare(`
-      INSERT INTO room_archives (code, title, outing, area, creator, people, created_at, expires_at, updated_at, winners, activity)
+      INSERT INTO room_archives (code, title, outing, area, creator, people, created_at, expires_at, updated_at, winners, activity, custom_places, description, geometry)
       SELECT r.code, coalesce(json_extract(r.state, '$.title'), ''),
              coalesce(json_extract(r.state, '$.outing'), 'any'), coalesce(json_extract(r.state, '$.area'), 'sample'),
              json_extract(r.state, '$.members[0].name'),
              (SELECT json_group_array(json_extract(p.value, '$.name')) FROM json_each(r.state, '$.members') p),
              ?, r.expires_at, ?,
              ?,
-             coalesce(json_extract(r.state, '$.activity'), '[]')
+             coalesce(json_extract(r.state, '$.activity'), '[]'), coalesce(json_extract(r.state,'$.customPlaces'),'[]'), coalesce(json_extract(r.state,'$.description'),json_extract(r.state,'$.inviteMessage'),''), json_extract(r.state,'$.geometry')
       FROM rooms r WHERE ${guard}
-      ON CONFLICT (code) DO UPDATE SET title = excluded.title, people = excluded.people, updated_at = excluded.updated_at,
-        winners = excluded.winners, activity = excluded.activity
+      ON CONFLICT (code) DO UPDATE SET title = excluded.title, outing=excluded.outing, area=excluded.area, people = excluded.people, updated_at = excluded.updated_at,
+        winners = excluded.winners, activity = excluded.activity, description=excluded.description, custom_places=excluded.custom_places, geometry=excluded.geometry
     `).bind(created, Date.now(), JSON.stringify(room.winners ?? []), code, revision, state),
     db.prepare(`
       INSERT INTO room_archive_members (code, account_id)
@@ -80,7 +80,7 @@ export async function handleArchive(request, db, id, { bodyOf, json, lifetime })
   if (request.method !== "GET") throw new RoundError("Room not found.", 404);
   if (code) {
     const room = await db.prepare(`
-      SELECT a.code, a.title, a.outing, a.area, a.creator, a.people, a.created_at AS created, a.expires_at AS expires, a.winners
+      SELECT a.code, a.title, a.outing, a.area, a.creator, a.people, a.created_at AS created, a.expires_at AS expires, a.custom_places AS customPlaces, a.description, a.geometry, a.winners
       FROM room_archives a JOIN room_archive_members m ON a.code = m.code
       WHERE a.code = ? AND m.account_id = ?
     `).bind(code, id).first();
@@ -88,7 +88,7 @@ export async function handleArchive(request, db, id, { bodyOf, json, lifetime })
     const messages = await db.prepare(`
       SELECT sender, text, time FROM room_archive_messages WHERE code = ? ORDER BY id
     `).bind(code).all();
-    return json({ ...room, people: JSON.parse(room.people), winners: JSON.parse(room.winners), messages: messages.results });
+    return json({ ...room, geometry: JSON.parse(room.geometry), customPlaces: JSON.parse(room.customPlaces), people: JSON.parse(room.people), winners: JSON.parse(room.winners), messages: messages.results });
   }
 
   await saveExistingRooms(db, id, lifetime);

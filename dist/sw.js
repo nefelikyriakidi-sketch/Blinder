@@ -1,9 +1,10 @@
 const cachePrefix = `blinder-shell:${self.registration.scope}:`;
-const cacheName = `${cachePrefix}v15`;
+const cacheName = `${cachePrefix}v16`;
 const home = new URL("./", self.registration.scope).href;
 const index = new URL("./index.html", home).href;
 const shell = [
   home,
+  ...["area-map.js","geography.js","demo-chats.js","profile.js","leaflet.js","leaflet.css"].map(file=>new URL(file,home).href),
   new URL("./styles.css", home).href,
   new URL("./app.js", home).href,
   new URL("./round.js", home).href,
