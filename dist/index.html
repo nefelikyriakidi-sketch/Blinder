@@ -10,6 +10,7 @@
     <link rel="icon" href="./icon-192.png" type="image/png">
     <link rel="apple-touch-icon" href="./apple-touch-icon.png">
     <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./social-list.css">
     <link rel="stylesheet" href="./leaflet.css">
     <script defer src="./leaflet.js"></script>
     <script type="module" src="./app.js"></script>
@@ -18,13 +19,12 @@
     <div class="app">
       <header class="top">
         <a class="wordmark" href="./" aria-label="Blinder home"><span class="logo" aria-hidden="true">b.</span> blinder</a>
+        <div class="room-nav" id="room-nav" hidden>
+          <button class="text-button" id="room-menu" type="button">Room</button>
+        </div>
         <nav class="main-nav" aria-label="Blinder">
           <button class="text-button nav-trigger" id="nav-menu" aria-label="Open menu" type="button">☰</button>
         </nav>
-        <div class="room-nav" id="room-nav" hidden>
-          <span class="outing-chip" id="outing-chip"></span>
-          <button class="text-button" id="room-menu" type="button">Room</button>
-        </div>
         <button class="text-button" id="install" type="button" hidden>Install</button>
       </header>
       <main id="screen" tabindex="-1"></main>
@@ -45,19 +45,10 @@
           <div class="preview-right photo" style="--x:100%;--y:0%"></div>
           <div class="preview-front photo" style="--x:0%;--y:0%"><span>♥</span></div>
         </div>
-        <span class="eyebrow">Sample deck</span>
         <h1>Pick a place<br> together.</h1>
-        <p>Brunch, lunch, dinner, or drinks. Swipe with friends and see where you all agree.</p>
+        <p>Swipe right to like, left to pass. When everyone likes the same place, it’s a match.</p>
         <form id="join-form">
           <div class="form-fields">
-            <div>
-              <label for="nickname">Your nickname</label>
-              <input id="nickname" name="name" autocomplete="nickname" maxlength="24" required placeholder="e.g. Alex">
-            </div>
-            <div id="room-name-field">
-              <label for="room-title">Room name</label>
-              <input id="room-title" name="title" maxlength="48" placeholder="e.g. Dinner in Montmartre">
-            </div>
             <div id="outing-field">
               <label for="outing">Outing</label>
               <select id="outing" name="outing"></select>
@@ -66,7 +57,17 @@
               <span>Where</span>
             </div>
           </div>
-          <button class="primary" id="join-submit" type="submit">Create a room <span aria-hidden="true">→</span></button>
+          <details id="room-name-field">
+            <summary>Personalize your room</summary>
+            <label for="nickname">Your nickname</label>
+            <input id="nickname" name="name" autocomplete="nickname" maxlength="24" placeholder="Host">
+            <div id="title-field">
+              <label for="room-title">Room name</label>
+              <input id="room-title" name="title" maxlength="48" placeholder="Optional">
+            </div>
+          </details>
+          <button class="primary" id="join-submit" type="submit">Create room</button>
+          <p id="source-note" class="caption" role="status"></p>
         </form>
         <button class="secondary" id="try-demo" type="button">Try a solo demo</button>
       </section>

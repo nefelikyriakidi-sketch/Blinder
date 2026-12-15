@@ -95,7 +95,22 @@ const montmartreVenues = [
   },
 ];
 
-export const venues = [...sampleVenues, ...montmartreVenues.map(place => {
+const athensVenues = [
+  { id: 39, name: "Estrella Athens", dish: "All-day brunch and pancakes", cuisine: "Brunch",
+    description: "Eggs, pancakes and cocktails on the pedestrian street of Romvis.", photo: 12,
+    address: "24A Romvis, Athens, Greece", website: "https://estrella.gr/en/athens-spot/" },
+  { id: 40, name: "Athénée", dish: "Sunday brunch and seasonal dishes", cuisine: "All-day restaurant",
+    description: "A central Athens spot for a coffee, Sunday brunch or a sit-down meal.", photo: 17,
+    address: "9 Voukourestiou, Athens, Greece", website: "https://www.atheneeathens.gr/en/the-restaurant/" },
+  { id: 41, name: "Ateno", dish: "Contemporary Greek cooking", cuisine: "Greek",
+    description: "Greek cuisine in a neoclassical building on Aiolou.", photo: 9,
+    address: "52 Aiolou, Athens, Greece", website: "https://www.atenoathens.gr/" },
+  { id: 42, name: "Wagamama Athens City Center", dish: "Noodles and rice bowls", cuisine: "Asian",
+    description: "Lunch and dinner at the corner of Aiolou and Kolokotroni.", photo: 2,
+    address: "46 Aiolou and 62 Kolokotroni, Athens, Greece", website: "https://www.wagamama.com.gr/en/restaurants/athens/athens-city-center" },
+];
+
+export const venues = [...sampleVenues, ...[...montmartreVenues, ...athensVenues].map(place => {
   const destination = `${place.name}, ${place.address}`;
   const search = new URLSearchParams({ api: "1", query: destination });
   const route = new URLSearchParams({ api: "1", destination });

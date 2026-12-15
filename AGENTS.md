@@ -87,9 +87,9 @@ When the user requests a durable behavior change, record it here or in the relev
 
 ## Project Status
 
-- Blinder helps friends agree where to go. The host chooses the outing, and the group sees a matching deck for private swipes, one movable favorite, ranked unanimous matches, and private final confirmation.
+- Blinder helps friends agree where to go. Keep new rooms simple. The host chooses an outing and map radius once. Friends privately pass or like. The first place all active voters like wins immediately.
 - Keep the designer journey in USER-JOURNEY.md aligned with the public prototype.
-- The prototype offers fictional sample decks and a curated deck of real Montmartre venues with Google Maps links. The photos are illustrative. Test the group decision and Maps handoff on phones before expanding live venue discovery.
+- Live discovery uses Google Places when configured. Without the server key, label the curated Athens and Montmartre decks as demos. Keep the solo demo available offline.
 
 ## Blinder PWA
 

@@ -43,7 +43,7 @@ createServer(async (incoming, outgoing) => {
     const options = { method, headers: incoming.headers };
     if (!["GET", "HEAD"].includes(method)) Object.assign(options, { body: incoming, duplex: "half" });
     const request = new Request(new URL(incoming.url, base), options);
-    const response = await worker.fetch(request, { DB }, { waitUntil: () => {} });
+    const response = await worker.fetch(request, { DB, GOOGLE_PLACES_API_KEY: process.env.GOOGLE_PLACES_API_KEY }, { waitUntil: () => {} });
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     outgoing.end(Buffer.from(await response.arrayBuffer()));
   } catch {

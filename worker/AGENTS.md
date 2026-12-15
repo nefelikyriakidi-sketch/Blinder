@@ -7,6 +7,7 @@ Serve the Blinder PWA and synchronize shared rounds across browsers.
 ## Ownership
 
 - `index.js` validates room requests, authenticates individual participants by bearer key, and stores state in D1.
+- `places.js` uses the server secret `GOOGLE_PLACES_API_KEY` for nearby searches, place details and photos.
 - `profiles.js` uses Sites account identity for usernames, accepted friendships, and direct invites.
 - `archive.js` indexes saved rooms by signed-in member and serves summaries, chat history, and activity notifications.
 - `build.mjs` bundles the browser assets and shared round rules into the Sites Worker.
@@ -16,7 +17,9 @@ Serve the Blinder PWA and synchronize shared rounds across browsers.
 
 - Use the room revision when writing to keep simultaneous votes consistent.
 - Validate the host’s area and outing when creating a room and keep both in its saved summary. Older rooms use sample venues and fall back to the mixed deck when the outing is absent.
-- Members can edit the room description after creation. Save shared deck settings and snapshots of explicitly included personal places with the room. Keep those winners readable in the archive.
+- Members can edit the room description after creation. Keep older saved place snapshots readable. Use the confirmed circle for new outings.
+- Search once at the start of a shared round, using the outing and radius in metres. Only persist Google place IDs. Limit card requests to a participant’s current card or match. Return attribution with photo and place data. Never expose the API key. Use labelled local decks without the key and report live search errors directly.
+- New rooms use the instant match rule. Preserve older room state. Guard host removals by revision and remove the member’s archive access and invitation in the same transaction.
 - Direct chat rooms belong to an accepted friend pair, reuse the same room in either direction, and admit only those two members. Public room code expiry applies to shared outing invitations.
 - Keep profile photos, display names and personal place lists tied to the signed-in account.
 - Return only the caller's private selections and group-level outcomes. Keep room keys out of invite links and API responses for other participants.
@@ -30,6 +33,7 @@ Serve the Blinder PWA and synchronize shared rounds across browsers.
 ## Verification
 
 - Run `node worker/build.mjs` from the repository root and check the generated Worker.
+- Check the outing filters, radius, empty results, missing photos and card access with mocked Google responses. Verify real results separately when credentials are available.
 - Verify a host and two guests can finish the same round without exposing individual votes.
 - Verify direct invitations and access to archived rooms after live play has expired.
 - Check that a collision with a previously reserved code generates another code, including after the original room expires.

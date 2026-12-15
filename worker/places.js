@@ -1,0 +1,80 @@
+import { RoundError } from "../dist/round.js";
+
+const nearbyFilters = {
+  any: { types: ["restaurant", "cafe", "bar"] },
+  coffee: { types: ["cafe", "coffee_shop"], flag: "servesCoffee", specific: "coffee_shop" },
+  brunch: { types: ["brunch_restaurant", "cafe", "restaurant"], flag: "servesBrunch", specific: "brunch_restaurant" },
+  lunch: { types: ["restaurant", "cafe"], flag: "servesLunch" },
+  dinner: { types: ["restaurant"], flag: "servesDinner" },
+  drinks: { types: ["bar", "cocktail_bar", "pub", "wine_bar"] },
+};
+
+async function googleRequest(key, path, fields, body) {
+  const headers = { "X-Goog-Api-Key": key };
+  if (fields) headers["X-Goog-FieldMask"] = fields;
+  const options = { headers, signal: AbortSignal.timeout(9000) };
+  if (body) {
+    headers["Content-Type"] = "application/json";
+    options.method = "POST";
+    options.body = JSON.stringify(body);
+  }
+  try {
+    const response = await fetch("https://places.googleapis.com/v1/" + path, options);
+    if (!response.ok) throw Error();
+    return await response.json();
+  } catch {
+    throw new RoundError("Google Maps couldn’t load places. Try again shortly.", 503);
+  }
+}
+
+// Only Place IDs persist. The host chooses one search circle for the whole room.
+export async function nearbyIds(key, geometry, outing) {
+  const filter = nearbyFilters[outing];
+  const fields = ["id", "types", "businessStatus", filter.flag].filter(Boolean).map(field => "places." + field);
+  const { places = [] } = await googleRequest(key, "places:searchNearby", fields.join(","), {
+    includedTypes: filter.types,
+    maxResultCount: 20,
+    locationRestriction: { circle: {
+      center: { latitude: geometry.lat, longitude: geometry.lon },
+      radius: Math.round(geometry.radiusKm * 1000),
+    } },
+  });
+  const ids = new Set();
+  for (const place of places) {
+    if (!place.id || place.businessStatus !== "OPERATIONAL") continue;
+    if (filter.flag && place[filter.flag] !== true) {
+      if (place[filter.flag] === false || !filter.specific || !place.types?.includes(filter.specific)) continue;
+    }
+    ids.add("google:" + place.id);
+  }
+  if (!ids.size) throw new RoundError("No matching places here. Widen the radius or change the outing.", 422);
+  return [...ids].slice(0, 12);
+}
+
+export async function googleCard(key, id) {
+  const placeId = id.slice("google:".length);
+  const place = await googleRequest(key, "places/" + encodeURIComponent(placeId),
+    "displayName,formattedAddress,primaryTypeDisplayName,googleMapsUri,photos,attributions");
+  const name = place.displayName?.text;
+  if (!name) throw new RoundError("This place is unavailable.", 503);
+  const address = place.formattedAddress || "";
+  const directions = new URLSearchParams({ api: "1", destination: name + ", " + address, destination_place_id: placeId });
+  const result = {
+    id, name, address, dish: place.primaryTypeDisplayName?.text || "",
+    maps: place.googleMapsUri, directions: "https://www.google.com/maps/dir/?" + directions,
+    credits: (place.attributions ?? []).map(item => ({ name: item.provider, url: item.providerUri })),
+  };
+  const photo = place.photos?.[0];
+  if (photo?.name) {
+    try {
+      const media = await googleRequest(key, photo.name + "/media?maxWidthPx=900&skipHttpRedirect=true");
+      result.image = media.photoUri;
+      for (const author of photo.authorAttributions ?? []) {
+        result.credits.push({ name: author.displayName, url: author.uri });
+      }
+    } catch {
+      // The name and address remain usable if this photo has expired.
+    }
+  }
+  return result;
+}

@@ -1,27 +1,23 @@
 # Blinder
 
-Blinder is a phone-first PWA for groups deciding where to go, from team lunches to drinks with friends. Everyone votes privately and can move their one favorite as they swipe. The suggested group pick needs a second private confirmation before it is final.
+A framework-free PWA for choosing where to go with friends. The host sets an outing and search radius once. Everyone privately passes or likes. The first place everyone likes wins immediately.
 
 ## Try it
 
-Open [Blinder](https://blinder.clevergoldfinch32.chatgpt.site/) and choose **Try a solo demo** to practice swiping with simulated friends. To test together, choose **Anything**, **Coffee**, **Brunch**, **Lunch**, **Dinner**, or **Drinks**, create a room, and share its invite link. The outing controls which sample places everyone sees. Shared rounds need an internet connection. Room links expire after 24 hours.
+Open [Blinder](https://blinder.clevergoldfinch32.chatgpt.site/). Choose Anything, Coffee, Brunch, Lunch, Dinner or Drinks. Confirm the area under **Where**, create a room and share the link. Start when everyone is in. The winner has one Google Maps directions button.
 
-See the [designer journey and product status](USER-JOURNEY.md) for what works, what is simulated, and what comes next.
+Shared rooms require internet. Group invitations last 24 hours. For a quick test use **Try a solo demo** or add Alex or Jo under **Invite friends**. The public demo filters four central Athens venues and nine in [Montmartre](https://blinder.clevergoldfinch32.chatgpt.site/?area=montmartre) by distance and outing. Pins for Athens are approximate and the photos are illustrative.
 
-Open **Where** for the embedded radius map. Nine real Montmartre venues provide the curated deck. Images are illustrative. In the right-hand menu, **My places** saves places you can include in an outing. **My rooms** keeps invitations, winners and chat. **My profile** manages your name and photo.
-
-Add the room description after creation. **Share invite** prepares a link and fallback code for WhatsApp, text, or email. Existing friends can use their in-app invitation. From **My friends**, open a friend's private chat to plan an outing or return to an existing conversation. Signed-out visitors can chat with simulated Alex and Jo.
-
-On iPhone, use Safari’s Share menu and choose **Add to Home Screen**. On Android, use Chrome’s **Install app** or **Add to home screen**. The app and solo demo can reopen offline after the first online visit.
+Install via Safari’s Share → Add to Home Screen on iPhone or Chrome’s Install app on Android. The solo demo can reopen offline after an online visit. See the [designer journey and product status](USER-JOURNEY.md).
 
 ## Develop locally
 
-Run the preview with Node.js 24 or later.
+Run `node worker/dev.mjs` with Node.js 24 or later and open [localhost:8093](http://localhost:8093/). The local database resets when the process stops. Edit the browser app under `dist/` and room handling under `worker/`. Run `node worker/build.mjs` and `node --check dist/server/index.js` before publishing. GitHub holds source history and ChatGPT Sites serves the Worker.
 
-```sh
-node worker/dev.mjs
-```
+## Google Places
 
-Open [localhost:8093](http://localhost:8093/). The preview database resets when the process stops.
+Use a billing-enabled project with [Places API (New)](https://developers.google.com/maps/documentation/places/web-service/get-api-key) enabled. Restrict the key to that API and review quotas and pricing before enabling public use. Set `GOOGLE_PLACES_API_KEY` as a server secret in Sites and redeploy, or supply it in the local preview process environment. Keep it out of source, browser code and chat.
 
-Edit the browser app under `dist/` and live room handling under `worker/`. Run `node worker/build.mjs` to create the Worker for ChatGPT Sites. GitHub holds the source and commit history.
+At the start of a shared round, [Nearby Search](https://developers.google.com/maps/documentation/places/web-service/nearby-search) requests up to 20 candidates within the host’s circle. Blinder selects up to 12 operational places matching the outing. Dinner and lunch require the relevant meal flag. Coffee and brunch also accept a specific place type if the flag is missing. Drinks uses bar types. This does not check opening hours. Place details and photos load on demand. Only Google place IDs persist in room history.
+
+Without a key the shared deck uses labelled demo data. The solo demo always uses local venues. A failed live search leaves the room open for a retry or an area change.

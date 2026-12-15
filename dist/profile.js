@@ -46,7 +46,7 @@ export function profilePanel(ui) {
 export function placesPanel(ui) {
   const {element,button,openSheet,account,accountAction,accountStatus,onPlaces}=ui;
   const places=savedPlaces(account);
-  const content=[element("p",account?.signedIn ? "Choose saved places when creating an outing." : "Saved on this device. Choose places when creating an outing.")];
+  const content=[element("p",account?.signedIn ? "Your personal list, saved to your account." : "Your personal list, saved on this device.")];
   for(const p of places) {
     const row=element("div");row.append(element("strong",p.name),element("p",p.address),button("Remove",async()=>{
       if(account?.signedIn){if(!await accountAction({type:"remove-place",id:p.id}))return;}

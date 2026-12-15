@@ -10,8 +10,15 @@ export const venueCoordinates = {
   36: { lat: 48.882949, lon: 2.339781 },
   37: { lat: 48.884911, lon: 2.333699 },
   38: { lat: 48.884943, lon: 2.337073 },
+  // Approximate central Athens demo pins.
+  39: { lat: 37.9774, lon: 23.7301 },
+  40: { lat: 37.9778, lon: 23.7362 },
+  41: { lat: 37.9779, lon: 23.7280 },
+  42: { lat: 37.9774, lon: 23.7278 },
+
 };
 
+export const athensArea = Object.freeze({ lat: 37.9838, lon: 23.7275, radiusKm: 2, label: "Athens, Greece" });
 export const defaultArea = Object.freeze({ lat: 48.8854, lon: 2.3374, radiusKm: 1, label: "Montmartre, Paris" });
 
 export function validPoint(point) {

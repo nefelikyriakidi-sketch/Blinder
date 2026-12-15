@@ -30,7 +30,7 @@ function read(name) {
 export function demoChatList() {
   return names.map(name => {
     const messages = read(name);
-    return { name, title: titles[name], exists: messages !== null,
+    return { name, title: titles[name], updated: messages?.at(-1)?.time, exists: messages !== null,
       preview: messages?.at(-1)?.text || (messages ? "Say hello" : "Start a chat") };
   });
 }

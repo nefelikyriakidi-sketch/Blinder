@@ -1,7 +1,7 @@
 import { venueCoordinates, inArea } from "./geography.js";
 export const roomCodePattern = /^(?:[a-f0-9]{12}|[a-f0-9]{16})$/;
 export const outingLabels = { any: "Anything", coffee: "Coffee", brunch: "Brunch", lunch: "Lunch", dinner: "Dinner", drinks: "Drinks" };
-export const areaLabels = { sample: "Sample venues", montmartre: "Montmartre, Paris" };
+export const areaLabels = { nearby: "Nearby", sample: "Sample venues", montmartre: "Montmartre, Paris" };
 const sampleDecks = {
   any: [0, 1, 2, 18, 11, 3, 24, 4, 19, 5, 25, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23, 26, 27, 28, 29],
   coffee: [23, 21, 22, 18],
@@ -19,10 +19,16 @@ const montmartreDecks = {
   dinner: montmartreMeals,
   drinks: [30, 32, 37, 38],
 };
-export const deckFor = (outing, area) => (area === "montmartre" ? montmartreDecks : sampleDecks)[outing ?? "any"];
+export const deckFor = (outing, area) => (area === "montmartre" || area === "nearby" ? montmartreDecks : sampleDecks)[outing ?? "any"];
+const athensDecks = {
+  any: [39,40,41,42], brunch: [39,40], coffee: [39,40], lunch: [40,41,42], dinner: [40,41,42], drinks: [39,40],
+};
 export function roomDeck(round) {
-  const builtIn = deckFor(round.outing, round.area);
+  if (round.placeIds) return round.placeIds;
+  const builtIn = [...deckFor(round.outing, round.area)];
+  if (round.geometry && round.instant) builtIn.push(...athensDecks[round.outing]);
   const local = round.geometry ? builtIn.filter(id => inArea(round.geometry, venueCoordinates[id])) : builtIn;
+  if (round.instant && round.geometry) return local;
   return [...local, ...(round.customPlaces ?? []).map(place => place.id)];
 }
 const available = (round) => roomDeck(round).filter((id) => !round.order.includes(id));
@@ -84,7 +90,7 @@ export function ensurePreviousWinner(round) {
 }
 
 function advanceProposal(round) {
-  for (const person of round.members) person.agreed = false;
+  for (const person of round.members) person.agreed = Boolean(person.simulated);
   round.proposal = round.shortlist[0] ?? null;
   round.phase = round.proposal === null ? "empty" : "confirm";
   if (round.phase === "confirm") recordActivity(round, "A group pick is ready to confirm.");
@@ -92,6 +98,18 @@ function advanceProposal(round) {
 
 function settle(round) {
   const active = voters(round);
+  if (round.instant && round.phase === "swipe") {
+    const match = round.order.find(id => active.every(person => person.votes[id] === "like"));
+    if (match !== undefined) {
+      round.proposal = match;
+      round.phase = "done";
+      appendTo(round.winners ??= [], {place: match, people: active.map(person => person.name)});
+      recordActivity(round, "It’s a match!");
+    } else if (active.every(person => finished(round, person))) {
+      round.phase = "empty";
+    }
+    return;
+  }
   if (round.phase === "confirm" && active.every((person) => person.agreed)) {
     round.phase = "done";
     appendTo(round.winners ??= [], { place: round.proposal, people: active.map(person => person.name) });
@@ -104,6 +122,15 @@ function settle(round) {
     .filter((id) => !round.rejected.includes(id) && active.every((person) => person.votes[id] === "like"))
     .sort((first, second) => weight(second) - weight(first));
   advanceProposal(round);
+}
+
+function simulateVotes(round) {
+  for (const person of round.members.filter(member => member.simulated)) {
+    round.order.forEach((id, index) => {
+      person.votes[id] = index % 4 === (person.name === "Alex" ? 3 : 2) ? "pass" : "like";
+    });
+    person.favorite = round.order[person.name === "Alex" || round.order.length < 2 ? 0 : 1];
+  }
 }
 
 export function applyAction(round, person, action) {
@@ -129,7 +156,7 @@ export function applyAction(round, person, action) {
   if (action.type === "vote") {
     if (round.phase !== "swipe" || person.paused) throw new RoundError("Voting has closed.");
     const next = round.order.find((id) => !Object.hasOwn(person.votes, id));
-    if (action.place !== next || !["like", "pass", "favorite"].includes(action.choice)) {
+    if ((round.instant && action.choice === "favorite") || next === undefined || action.place !== next || !["like", "pass", "favorite"].includes(action.choice)) {
       throw new RoundError("The card has changed. Try the current card.");
     }
     person.votes[next] = action.choice === "pass" ? "pass" : "like";
@@ -157,12 +184,34 @@ export function applyAction(round, person, action) {
   }
   if (!host) throw new RoundError("The host controls the round.", 403);
   switch (action.type) {
+    case "add-demo": {
+      if (round.direct || round.phase !== "lobby" || !["Alex","Jo"].includes(action.name)) throw new RoundError("Choose a demo friend in the group lobby.");
+      if (round.members.some(m => m.simulated && m.name === action.name)) return;
+      if (round.members.length >= 12) throw new RoundError("The room is full.");
+      round.members.push({...member("demo-" + action.name,action.name),simulated:true});
+      recordActivity(round,action.name + " joined as a demo friend.");
+      break;
+    }
+    case "remove-member": {
+      const target = round.members.find(m => m.id === action.member);
+      if (round.direct || !target || target.id === round.host) throw new RoundError("Choose a participant in a group room.");
+      round.members = round.members.filter(m => m.id !== target.id);
+      if (target.accountId) (round.removedAccounts ??= []).push(target.accountId);
+      if (target.tokenHash) (round.removedKeys ??= []).push(target.tokenHash);
+      if (["swipe","confirm"].includes(round.phase) && voters(round).length < 2) {
+        round.phase = "lobby"; round.order = []; round.rejected = []; round.shortlist = []; round.proposal = null; round.extended = false;
+        for (const person of round.members) Object.assign(person,{votes:{},favorite:null,agreed:false,paused:false});
+      } else settle(round);
+      recordActivity(round,target.name + " was removed from the room.");
+      break;
+    }
     case "start":
       if (round.phase !== "lobby" || round.members.length < 2) {
         throw new RoundError("Invite at least one friend to start.");
       }
       round.order = shuffle(roomDeck(round)).slice(0, 12);
-      if (!round.order.length) throw new RoundError("No places in this area. Add a place or widen the radius.");
+      if (!round.order.length) throw new RoundError("No places here. Widen the radius or change the outing.");
+      simulateVotes(round);
       round.phase = "swipe";
       recordActivity(round, "Swiping is open.");
       break;
@@ -183,6 +232,7 @@ export function applyAction(round, person, action) {
       }
       round.order.push(...shuffle(available(round)).slice(0, 6));
       round.extended = true;
+      simulateVotes(round);
       round.phase = "swipe";
       round.proposal = null;
       round.shortlist = [];
@@ -192,12 +242,13 @@ export function applyAction(round, person, action) {
     case "restart":
       if (!["done", "empty"].includes(round.phase)) throw new RoundError("This round is still open.");
       Object.assign(round, createRound(round.members[0], round.outing, round.area), {
-        members: round.members.map(({ id, name, tokenHash, accountId }) => member(id, name, tokenHash, accountId)),
+        members: round.members.map(m => ({...member(m.id,m.name,m.tokenHash,m.accountId),simulated:m.simulated})),
         title: round.title ?? "",
         activity: round.activity ?? [],
         messages: round.messages ?? [],
         winners: round.winners ?? [],
       });
+      delete round.placeIds;
       recordActivity(round, "The host opened another round.");
       break;
     default:
@@ -213,8 +264,9 @@ export function viewOf(round, person, code, revision, expires) {
     title: round.title ?? "",
     name: person.name, paused: person.paused, linked: Boolean(person.accountId),
     description: round.description ?? round.inviteMessage ?? "", direct: Boolean(round.direct),
+    instant: Boolean(round.instant), discovery: round.discovery,
     geometry: round.geometry, customPlaces: round.customPlaces ?? [],
-    people: round.members.map(({ id, name, paused }) => ({ id, name, paused })),
+    people: round.members.map(({ id, name, paused, simulated }) => ({ id, name, paused, simulated: Boolean(simulated) })),
     active: active.length,
     swiped: Object.keys(person.votes).length, total: round.order.length,
     next: round.phase === "swipe" && !person.paused

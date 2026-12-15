@@ -1,7 +1,7 @@
 import { RoundError, ensurePreviousWinner, roomTitle } from "../dist/round.js";
 
 export function archiveStatements(db, room, code, revision, state, created) {
-  if (!room.members.some(person => person.accountId)) return [];
+  if (!room.members.some(person => person.accountId) && !room.removedAccounts?.length) return [];
   const guard = "r.code = ? AND r.revision = ? AND r.state = ?";
   return [
     db.prepare(`
@@ -96,6 +96,9 @@ export async function handleArchive(request, db, id, { bodyOf, json, lifetime })
   const [threads, updates, seen] = await Promise.all([
     db.prepare(`
       SELECT a.code, a.title, a.outing, a.area, a.created_at AS created, a.expires_at AS expires,
+             a.updated_at AS updated, json_extract(a.geometry,'$.label') AS areaLabel,
+             (SELECT text FROM room_archive_messages WHERE code=a.code ORDER BY id DESC LIMIT 1) AS preview,
+             (SELECT sender FROM room_archive_messages WHERE code=a.code ORDER BY id DESC LIMIT 1) AS lastSender,
              json_extract(a.winners, '$[#-1].place') AS winner
       FROM room_archives a JOIN room_archive_members m ON a.code = m.code
       WHERE m.account_id = ? ORDER BY a.updated_at DESC

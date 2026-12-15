@@ -1,28 +1,25 @@
 # Blinder · User journey and product status
 
-**Status, 1 December 2026.** Live means two people can use the feature in the public PWA. Demo means the app simulates someone on this device. Planned means the designer should show the intended interaction as a future flow.
+**15 December 2026** · [Public prototype](https://blinder.clevergoldfinch32.chatgpt.site/)
 
-**The story to design for.** Nef saves ideas before a trip to Paris. At dinner she wants to find a place everyone actually wants. The next morning Jo should be able to suggest coffee without asking for everyone’s details again.
+## From a link to a place
 
-| Moment | What Nef or her friend experiences today | Design work ahead |
-| --- | --- | --- |
-| Discover | An influencer shares Blinder. Nef opens it on her phone, tries the solo demo or creates a room. Friends can open an outing link, enter a nickname and vote in their browser. Installing the PWA is optional. | Test both entry points. A first-time guest should recognise the inviter and outing immediately and return to it after signing up. |
-| Set up a profile | My profile lets Nef change her photo and display name. Signing in with ChatGPT gives her a unique, permanent @username, with that rule shown before she saves it. A guest profile stays on that browser. Sign out is available to signed-in users. Delete account is a disabled prototype control. | Decide how to introduce email and phone notification choices after someone sees the value of a room. |
-| Collect Paris ideas | In My places Nef saves a venue name and street address. Signed-in places follow her account. She can explicitly include saved places in a room’s deck, even outside the circle. | Import a private or shared Google Maps list. Later, accept a TikTok or Instagram share, ask which venue it means, and let the group choose from a named trip list. |
-| Find her people | The right-hand menu opens My friends. Accepted friends appear first. Tap a friend to open the pair’s private room. Both people return to the same conversation and can start an outing. On a new signed-in profile the sole action is Add or invite a friend. A pending request appears when there is one to answer. | Try the wording on someone who has never heard of a handle. Explore an optional system contact picker. Decide whether past room members appear as suggested friends. |
-| Invite a newcomer | Use an existing friend’s @username to request a connection. Someone new can receive a share link without a username. For tonight’s outing, send the room link by WhatsApp, SMS or email. The generated room code is a fallback. Accepted friends can join from the invitation inside My rooms. | Trial an invitation that carries the relationship through signup with one confirmation tap. Automatic address-book matching is planned. |
-| Choose dinner | Nef names the outing, chooses Dinner and opens Where. She starts in Montmartre, can search for a city or use her current location, move the map centre and set the radius. The built-in deck filters nine curated venues by outing and distance. Every participant sees the same choices, including explicitly added places. | Try the map with someone planning Paris from another city. Worldwide venue discovery and live opening hours are future work. |
-| Add context | After creation, a member adds a description under the room name, such as “Meet near Abbesses after the museum.” Members can rename the room. A shared outing starts when a second person joins. | Check that someone landing from a link knows who is already there and when voting opens. |
-| Decide together | Everyone privately passes, likes or stars one movable favorite. Unanimous choices are ranked by favorites. Everyone confirms the suggested winner, or someone privately changes their mind. The confirmed place has one directions button, with the Maps listing in Details. | Test whether the group can explain why a venue won, without revealing private votes. |
-| Return for coffee | My rooms shows participants, dates, past winners and chat. Jo can reopen a private friend chat or create a separate coffee outing for several friends. In-app invites and activity appear while Blinder is open. The Alex and Jo demo lets a tester try both an existing and a fresh conversation with scripted replies. | Make “invite yesterday’s group again” a single action. Test opt-in phone alerts and automatic invitation email for members who are away from the app. |
+1. **Open Blinder.** Nef discovers the link on her phone. She can host immediately, try a solo demo or install the PWA later.
+2. **Choose the outing.** She picks Dinner, opens Where and confirms Athens within 2 km. The map shows her circle. Her nickname and a custom room name are optional.
+3. **Invite friends.** Create room keeps her choices. She can edit them, share a link with Alex and Jo or invite existing friends. Guests enter a nickname. The host sees Start swiping when a second person joins and can wait for everyone before starting.
+4. **Swipe privately.** Everyone sees the same places in the same order. Swipe left to pass or right to like, or tap the corresponding button. Details opens more information. Two likes in a group of three leave voting open.
+5. **See the match.** The third like on the same place gives everyone an immediate match. Tap Get directions in Google Maps. If everyone finishes without a match, the host can start another round and adjust the search.
 
-## A five-minute designer walkthrough
+## What works today
 
-1. Open the public preview and choose **☰ → My friends → Alex** as a guest. Read yesterday’s winner and ask “Where did we go last time?”
-2. Open **Jo**. Send “Coffee?” and choose **Pick a place together**. Like the places you would visit, confirm the winner, then return to the chat.
-3. From home, save a café under **My places**. Create a named room, expand **Where**, try a smaller radius, and include the café. Add a description once inside.
-4. Use a second browser to open the shared link. Check that the host can start, both people see the same candidates and the winner opens directions. For a real private chat, use two signed-in profiles with an accepted friend request.
+**Live.** Shared rooms, private voting, instant matches, chat and directions work across browsers. The host controls the group and can remove a member. Anyone in the room can edit its name or description. Share links expire after 24 hours. My rooms includes invitations, conversation previews and saved history. Signed-in friends have direct invitations and reusable chats. My profile holds a permanent username, editable name and photo, and My places. Personal lists stay separate from the outing.
 
-## What to learn from similar apps
+**Demo.** The public deck uses four central Athens venues with approximate pins and nine Montmartre venues with illustrative photos. The outing and distance filter this set. For Paris, search for Montmartre or [open the Montmartre preset](https://blinder.clevergoldfinch32.chatgpt.site/?area=montmartre). The solo demo works offline after an online visit. Alex and Jo can join as simulated voters. Their replies and the sample room history are scripted.
 
-DinnerSwipe demonstrates a short invitation-to-vote flow and private selections. Pixx shows a guest joining through a link and gives a plain-language explanation of the group pick. Blinder can apply those lessons with one room model for shared votes, one private conversation per friend pair, one reason for the winner, and one directions action. Its specific product test is whether a group returns to use its own saved places with the same people on the next outing. [DinnerSwipe](https://dinner-swipe.app/) · [Pixx](https://pixx.fun/)
+**Awaiting configuration.** Google Places discovery is implemented and tested with simulated responses. It needs a server key and live verification. When enabled, the server searches within the confirmed circle and filters by venue type and meal information. Coverage depends on Google’s data. The map picker displays the search circle only.
+
+**Outside this test.** Google Maps list import, contact matching, automatic emails, push notifications and account deletion remain future work.
+
+## Designer check
+
+Try inviting two people who have never used Blinder. Can they tell when to start, why the place won and how to get there without the host explaining? Try a second round for coffee and see if the group can change just the outing.

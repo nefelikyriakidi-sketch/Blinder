@@ -1,6 +1,6 @@
-import {defaultArea} from "./geography.js";
+import {defaultArea, athensArea} from "./geography.js";
 import {areaPicker} from "./area-map.js";
-import {profilePanel, placesPanel, readGuestProfile, savedPlaces} from "./profile.js";
+import {profilePanel, placesPanel, readGuestProfile} from "./profile.js";
 import {demoChatList, openDemoChat, recordDemoWinner} from "./demo-chats.js";
 import { applyAction, areaLabels, createRound, roomDeck, member, outingLabels, roomCodePattern, viewOf } from "./round.js";
 import { venues } from "./venues.js";
@@ -8,7 +8,6 @@ import { venues } from "./venues.js";
 const screen = document.querySelector("#screen");
 const menuButton = document.querySelector("#room-menu");
 const roomNav = document.querySelector("#room-nav");
-const outingChip = document.querySelector("#outing-chip");
 const sheet = document.querySelector("#sheet");
 const sheetTitle = document.querySelector("#sheet-title");
 const sheetBody = document.querySelector("#sheet-body");
@@ -16,6 +15,11 @@ const toast = document.querySelector("#toast");
 const installButton = document.querySelector("#install");
 const params = new URL(location.href).searchParams;
 const requested = params.get("room");
+const initialArea = params.get("area") === "montmartre" ? defaultArea : athensArea;
+let liveDiscovery = false;
+let currentCard;
+let loadingCard;
+
 const roomCode = roomCodePattern.test(requested ?? "") ? requested : null;
 
 const keyName = (code) => `blinder-room:${code}`;
@@ -146,7 +150,7 @@ function refreshRoomMenu() {
   document.querySelector("#nav-menu").classList.toggle("has-unread",Boolean(roomsUnread()));
   roomNav.hidden = !view || Boolean(demo);
   if (!view || demo) return;
-  badge(menuButton, `Room · ${view.people.length}`, unread("messages") + unread("activity"));
+  badge(menuButton, `Room · ${view.people.length}`, unread("messages"));
   if (sheetMode === "room" && sheet.open) {
     sheetTitle.textContent = view.title || "Group room";
     for (const control of sheetBody.querySelectorAll("[data-feed]")) {
@@ -236,35 +240,76 @@ async function accountAction(action) {
   }
 }
 
-function friendsMenu() {
-  const title = "My friends";
-  const accepted=(account?.friends ?? []).filter(f=>f.accepted);
-  const items=[];
-  if (!account?.signedIn) {
-    for(const f of demoChatList()) items.push(button(f.name+" · Demo friend",()=>demoConversation(f.name),"friend-row"),element("small",f.preview));
+function friendsMenu(demoOnly = false) {
+  const simulated = demoOnly === true || !account?.signedIn;
+  const accepted = (account?.friends ?? []).filter(friend => friend.accepted);
+  const items = [];
+  const friends = simulated ? visibleDemoFriends() : accepted;
+  if (friends.length) {
+    const list = element("ul", undefined, "social-list");
+    for (const friend of friends) {
+      const name = simulated ? friend.name : friend.displayName || friend.handle;
+      const identity = simulated ? "Demo friend" : "@" + friend.handle;
+      const row = element("li");
+      const chat = button("", async () => {
+        if (simulated) return demoConversation(name);
+        chat.disabled = true;
+        try {
+          const { code } = await request("./api/direct", { method: "POST", body: JSON.stringify({ handle: friend.handle }) });
+          if (view?.code === code) openChat();
+          else location.assign(inviteLink(code) + "#chat");
+        } catch (error) {
+          accountStatus(error.message);
+        } finally {
+          chat.disabled = false;
+        }
+      }, "social-open");
+      chat.setAttribute("aria-label", "Chat with " + name + " · " + identity);
+      const avatar = element("span", name.slice(0, 1).toUpperCase(), "social-avatar");
+      avatar.setAttribute("aria-hidden", "true");
+      if (friend.photo) {
+        const image = element("img");
+        image.src = friend.photo;
+        image.alt = "";
+        avatar.replaceChildren(image);
+      }
+      const copy = element("span", undefined, "social-copy");
+      copy.append(element("strong", name), element("small", identity));
+      chat.append(avatar, copy);
+      const manage = button("•••", () => {
+        const cancel = () => friendsMenu(demoOnly);
+        const confirm = button("Remove friend", async () => {
+          confirm.disabled = true;
+          if (simulated) removeDemoFriend(name);
+          else if (!await accountAction({ type: "remove-friend", handle: friend.handle })) {
+            confirm.disabled = false;
+            return;
+          }
+          cancel();
+          tell(name + " removed from My friends.");
+        }, "secondary");
+        openSheet("Manage friendship", [element("p", "Remove " + name + " from your friends list?"), confirm, button("Cancel", cancel, "text-button")]);
+      }, "social-more");
+      manage.setAttribute("aria-label", "Manage friendship with " + name);
+      row.append(chat, manage);
+      list.append(row);
+    }
+    items.push(list);
+    if (!simulated) items.push(button("Create room with friends", () => friendRoomForm(accepted.map(friend => friend.handle)), "secondary"));
   }
-  for(const f of accepted) {
-    const row=button((f.displayName || f.handle)+" · @"+f.handle,async()=>{
-      try {const {code}=await request("./api/direct",{method:"POST",body:JSON.stringify({handle:f.handle})});
-        if(view?.code===code) openChat(); else location.assign(inviteLink(code)+"#chat");
-      } catch(e){accountStatus(e.message);}
-    },"friend-row");
-    if(f.photo){const img=element("img");img.src=f.photo;img.alt="";img.className="friend-photo";row.prepend(img);}
-    items.push(row);
+  if (!simulated) {
+    for (const friend of (account?.friends ?? []).filter(person => !person.accepted)) {
+      items.push(element("p", "@" + friend.handle + (friend.sent ? " · Request sent" : " wants to connect")));
+      if (!friend.sent) items.push(button("Accept", async () => {
+        if (await accountAction({ type: "accept-friend", handle: friend.handle })) friendsMenu();
+      }, "secondary"));
+      items.push(button(friend.sent ? "Cancel request" : "Decline", async () => {
+        if (await accountAction({ type: "remove-friend", handle: friend.handle })) friendsMenu();
+      }, "text-button"));
+    }
   }
-  if(accepted.length) {
-    items.push(button("Create room with friends",()=>friendRoomForm(accepted.map(f=>f.handle)),"secondary"));
-    const manage=element("details");manage.append(element("summary","Manage friends"));
-    for(const f of accepted) manage.append(button("Remove @"+f.handle,async()=>{if(await accountAction({type:"remove-friend",handle:f.handle}))friendsMenu();},"text-button"));
-    items.push(manage);
-  }
-  for(const f of (account?.friends??[]).filter(f=>!f.accepted)) {
-    items.push(element("p","@"+f.handle+(f.sent?" · Request sent":" wants to connect")));
-    if(!f.sent) items.push(button("Accept",async()=>{if(await accountAction({type:"accept-friend",handle:f.handle}))friendsMenu();},"secondary"));
-    items.push(button(f.sent?"Cancel request":"Decline",async()=>{if(await accountAction({type:"remove-friend",handle:f.handle}))friendsMenu();},"text-button"));
-  }
-  items.push(button("Add or invite a friend",addFriend,"secondary"));
-  openSheet(title,items,"friends");
+  items.push(button("Add or invite a friend", addFriend, "secondary"));
+  openSheet(demoOnly === true ? "Demo friends" : "My friends", items, demoOnly === true ? "demo-friends" : "friends");
 }
 function addFriend() {
   const url=new URL("./",location.href); if(account?.handle) url.searchParams.set("from",account.handle);
@@ -277,38 +322,50 @@ function addFriend() {
     catch(e){if(e.name!=="AbortError")invite.select();}
   },"secondary"));openSheet("Add a friend",items);
 }
-function demoFriendsPanel(){openSheet("Demo friends",demoChatList().map(f=>button(f.name+" · Demo friend",()=>demoConversation(f.name),"friend-row")));}
+function demoFriendsPanel() { friendsMenu(true); }
+
+function visibleDemoFriends() {
+  return demoChatList().filter(friend => !localStorage.getItem("blinder:hide-demo:" + friend.name));
+}
+
+function removeDemoFriend(name) {
+  localStorage.setItem("blinder:hide-demo:" + name, "1");
+}
+
 function profileUI(){return {account,element,button,openSheet,accountAction,accountStatus,onProfile:myProfile,onPlaces:myPlaces,signInLink};}
 function myProfile(){
   profilePanel(profileUI());
   if(params.get("from") && account?.handle && params.get("from")!==account.handle)
     sheetBody.append(button("Connect with @"+params.get("from").slice(0,20),addFriend,"secondary"));
 }
-function myPlaces(){placesPanel(profileUI());const where=screen.querySelector("#area-field");if(where && !roomCode)syncPlaceChoices(where);}
+function myPlaces() { placesPanel(profileUI()); }
 function demoConversation(name){openDemoChat(name,{element,button,openSheet,chatBubble,back:friendsMenu,profileName:readGuestProfile().displayName,
-  startOuting:()=>{sheet.close(); startDemo({title:"Out with "+name,area:"montmartre",friends:[name],chat:name});}});}
-function addDeckFields(form,where,initial=defaultArea) {
-  where.append(areaPicker(initial,v=>{form.geometry=v;}));
-  syncPlaceChoices(where);
+  startOuting:()=>{sheet.close(); startDemo({title:"Out with "+name,area:"nearby",friends:[name],chat:name});}});}
+function addDeckFields(form, where, initial = initialArea) {
+  where.append(areaPicker(initial, area => {
+    form.geometry = area;
+    if (form.id === "join-form") refreshSourceNote();
+  }));
 }
-function syncPlaceChoices(where){
-  const previous=where.parentNode?.querySelector(".saved-choice-list");
-  const selected=new Set([...previous?.querySelectorAll("input:checked")??[]].map(c=>c.value));previous?.remove();
-  const places=savedPlaces(account);
-  if(!places.length) return;
-  const list=element("details",undefined,"saved-choice-list");list.append(element("summary","Include my saved places"));
-  for(const p of places){const l=element("label",undefined,"place-choice"),c=element("input");c.type="checkbox";c.name="place";c.value=p.id;c.checked=selected.has(p.id);l.append(c,p.name);list.append(l);}
-  where.after(list);
+
+function refreshSourceNote() {
+  const form = screen.querySelector("#join-form");
+  if (!form?.geometry || roomCode) return;
+  const count = roomDeck({instant:true, outing:form.elements.outing.value, geometry:form.geometry, area:"nearby"}).length;
+  const note = form.querySelector("#source-note");
+  note.textContent = liveDiscovery ? "" : count ? "Demo · " + count + (count === 1 ? " place" : " places") + " in your area"
+    : "No demo places here. Try central Athens or Montmartre.";
+  form.querySelector("#join-submit").disabled = !liveDiscovery && !count;
 }
-function selectedPlaces(form){const ids=new FormData(form).getAll("place");return savedPlaces(account).filter(p=>ids.includes(p.id));}
+
 function editSettings(){
   const form=element("form",undefined,"entry-form");
   const label=element("label","Outing"), select=element("select");
   for(const [key,name] of Object.entries(outingLabels)) select.add(new Option(name,key));
   select.value=view.outing;label.append(select);
-  const where=element("div","Where");form.append(label,where);addDeckFields(form,where,view.geometry || defaultArea);
+  const where=element("div","Where");form.append(label,where);addDeckFields(form,where,view.geometry || initialArea);
   const save=element("button","Save outing","primary");form.append(save);
-  form.onsubmit=async e=>{e.preventDefault();if(await act({type:"settings",outing:select.value,geometry:form.geometry,places:selectedPlaces(form)}))sheet.close();};
+  form.onsubmit=async e=>{e.preventDefault();if(await act({type:"settings",outing:select.value,geometry:form.geometry,places:[]}))sheet.close();};
   openSheet("Outing settings",[form]);
 }
 function editDescription(){
@@ -316,19 +373,23 @@ function editDescription(){
   openSheet("Room description",[input,button("Save description",async()=>{if(await act({type:"describe",text:input.value}))sheet.close();})]);
 }
 function venueFor(id,room=view){
+  if (typeof id === "string" && id.startsWith("google:")) {
+    if (currentCard?.id === id) return currentCard;
+    return { name:"Google Maps", maps:"https://www.google.com/maps/search/?api=1&query=place&query_place_id="+encodeURIComponent(id.slice(7)) };
+  }
   if(venues[id])return venues[id];
   const p=room?.customPlaces?.find(x=>x.id===id);if(!p)return;
   const dest=encodeURIComponent(p.name+", "+p.address);
   return {...p,dish:"Group suggestion",description:p.address,photo:9,maps:"https://www.google.com/maps/search/?api=1&query="+dest,directions:"https://www.google.com/maps/dir/?api=1&destination="+dest};
 }
 
-function friendRoomForm(friends, testing = false) {
+function friendRoomForm(friends) {
   const form = element("form", undefined, "entry-form friend-picker");
   const name = element("label", "Room name");
   const title = element("input");
   title.name = "title";
   title.maxLength = 48;
-  title.required = true;
+
   title.placeholder = "e.g. Alex’s birthday";
   name.append(title);
   const outingLabel = element("label", "Outing");
@@ -345,11 +406,11 @@ function friendRoomForm(friends, testing = false) {
     check.type = "checkbox";
     check.name = "friend";
     check.value = friend;
-    check.checked = testing;
-    label.append(check, testing ? friend : `@${friend}`);
+
+    label.append(check, `@${friend}`);
     people.append(label);
   }
-  const create = element("button", testing ? "Start demo room" : "Create room and invite", "primary");
+  const create = element("button", "Create room and invite", "primary");
   create.type = "submit";
   form.append(name, outingLabel, where, people, create);
   addDeckFields(form,where);
@@ -357,24 +418,18 @@ function friendRoomForm(friends, testing = false) {
     event.preventDefault();
     const selected = new FormData(form).getAll("friend");
     if (!selected.length) return accountStatus("Choose at least one friend.");
-    if (!title.value.trim()) return accountStatus("Enter a room name.");
-    if (testing) {
-      sheet.close();
-      startDemo({ title: title.value.trim(), outing: outing.value, area: "montmartre", friends: selected });
-      return;
-    }
     create.disabled = true;
     try {
       const { view: next } = await request("./api/rooms", { method: "POST",
-        body: JSON.stringify({ name: account.handle, title: title.value, outing: outing.value, area: "montmartre",
-          geometry: form.geometry, places:selectedPlaces(form), invite: selected }) });
+        body: JSON.stringify({ name: account.handle, title: title.value.trim() || outingLabels[outing.value] + " together", outing: outing.value, area: "nearby",
+          geometry: form.geometry, places:[], invite: selected }) });
       location.assign(inviteLink(next.code));
     } catch (error) {
       accountStatus(error.status ? error.message : "Could not create your room. Try again.");
       create.disabled = false;
     }
   });
-  openSheet(testing ? "New demo room" : "New room", [form, button("Back to my friends", friendsMenu, "text-button")]);
+  openSheet("New room", [form, button("Back to my friends", friendsMenu, "text-button")]);
 }
 
 function guestRoomList() {
@@ -391,8 +446,11 @@ function guestRoomList() {
 function rememberGuestRoom(current) {
   if (!key || current.linked) return;
   const { code, title, outing, area, expires } = current;
+  const message = current.messages?.at(-1);
+  const recent = {code,title,outing,area,expires,created:expires-roomLifetime,areaLabel:current.geometry?.label,
+    preview:message?.text,lastSender:message?.sender,updated:message?.time ?? current.activity?.at(-1)?.time};
   const saved = guestRoomList().filter(room => room.code !== code && Number.isFinite(room.expires) && room.expires > Date.now());
-  localStorage.setItem(guestRoomsKey, JSON.stringify([{ code, title, outing, area, expires }, ...saved]));
+  localStorage.setItem(guestRoomsKey, JSON.stringify([recent, ...saved]));
 }
 
 function roomsMenu() {
@@ -424,6 +482,70 @@ function roomsMenu() {
     }
     contents.push(element("h3", "Invitations"), list);
   }
+  const now = Date.now();
+  const rooms = [...(threads?.chats ?? [])];
+  for (const room of guestRoomList().filter(room => room.expires > now && localStorage.getItem(keyName(room.code)))) {
+    if (!rooms.some(saved => saved.code === room.code)) rooms.push({ ...room, guest: true });
+  }
+  if (!account?.signedIn) {
+    for (const friend of visibleDemoFriends().filter(friend => friend.exists)) {
+      rooms.push({ demoFriend: friend.name, title: friend.title, preview: friend.preview, updated: friend.updated, expires: Infinity });
+    }
+  }
+  const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+  const shortTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  const groups = [
+    ["Chats", rooms.filter(room => room.expires > now)],
+    ["Past rooms", [...rooms.filter(room => room.expires <= now), sampleRoom]],
+  ];
+  for (const [heading, group] of groups) {
+    if (!group.length) continue;
+    const list = element("ul", undefined, "social-list");
+    group.sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0));
+    for (const room of group) {
+      const current = view && view.code === room.code ? view : room;
+      const title = current.title || "Group room";
+      const message = current.messages?.at(-1);
+      const time = message?.time || room.updated || room.created;
+      const sender = message?.sender || room.lastSender;
+      const lastText = message?.text || room.preview;
+      const preview = lastText ? [sender, lastText].filter(Boolean).join(" · ")
+        : current.geometry?.label || room.areaLabel || current.description || outingLabels[room.outing] || "Open chat";
+      const summary = () => room.sample ? showRoomSummary(room) : roomDetails(room.code, room.guest);
+      const primary = button("", () => {
+        if (room.demoFriend) return demoConversation(room.demoFriend);
+        if (room.sample || room.expires <= now) return summary();
+        if (view?.code === room.code) openChat();
+        else location.assign(inviteLink(room.code) + "#chat");
+      }, "social-open room-record");
+      const avatar = element("span", (room.demoFriend || title).slice(0, 1).toUpperCase(), "social-avatar");
+      avatar.setAttribute("aria-hidden", "true");
+      const winner = venues[current.winners?.at(-1)?.place ?? room.winner];
+      if (winner) avatar.replaceChildren(photoOf(winner));
+      const copy = element("span", undefined, "social-copy");
+      const top = element("span", undefined, "social-heading");
+      top.append(element("strong", title));
+      if (time) {
+        const date = new Date(time);
+        const format = date.toDateString() === new Date(now).toDateString() ? shortTime : shortDate;
+        const stamp = element("time", format.format(date));
+        stamp.dateTime = date.toISOString();
+        stamp.title = dates.format(date);
+        top.append(stamp);
+      }
+      copy.append(top, element("small", [room.sample ? "Sample room" : room.demoFriend ? "Demo" : "", preview].filter(Boolean).join(" · ")));
+      primary.append(avatar, copy);
+      const row = element("li");
+      row.append(primary);
+      if (!room.demoFriend && room.expires > now) {
+        const info = button("ⓘ", summary, "social-more");
+        info.setAttribute("aria-label", "Room details for " + title);
+        row.append(info);
+      }
+      list.append(row);
+    }
+    contents.push(element("h3", heading), list);
+  }
   const updates = (threads?.updates ?? []).filter(entry => entry.time > threads.seenAt);
   if (updates.length) {
     const list = element("ul", undefined, "room-feed");
@@ -432,7 +554,8 @@ function roomsMenu() {
       row.append(button(entry.title || "Group room", () => roomDetails(entry.code), "text-button"), element("p", entry.text));
       list.append(row);
     }
-    contents.push(element("h3", "New room activity"), list, button("Mark activity as read", async () => {
+    const drawer = element("details", undefined, "social-drawer");
+    drawer.append(element("summary", "Room activity · " + updates.length), list, button("Mark activity as read", async () => {
       try {
         const { seenAt } = await request("./api/threads", { method: "POST", body: JSON.stringify({ through: threads.checkedAt }) });
         threads.seenAt = Math.max(seenAt, threads.seenAt);
@@ -442,39 +565,16 @@ function roomsMenu() {
         accountStatus("Could not mark activity as read. Try again.");
       }
     }, "text-button"));
+    contents.push(drawer);
   }
-  const rooms = (threads?.chats ?? []).map(room => room.code === view?.code
-    ? { ...room, title: view.title, winner: view.winners.at(-1)?.place } : room);
-  const now = Date.now();
-  for (const room of guestRoomList().filter(room => room.expires > now && localStorage.getItem(keyName(room.code)))) {
-    if (!rooms.some(saved => saved.code === room.code)) rooms.push({ ...room, guest: true });
-  }
-  if (!rooms.length) contents.push(element("p", "Rooms you create or join will appear here."));
-  for (const [heading, group] of [["Active rooms", rooms.filter(room => room.expires > now)],
-    ["Past rooms", [...rooms.filter(room => room.expires <= now), sampleRoom]]]) {
-    if (!group.length) continue;
-    const list = element("ul", undefined, "people");
-    for (const room of group) {
-      const row = element("li");
-      const open = button(room.title || "Group room", () => {
-        if (room.sample) showRoomSummary(room);
-        else roomDetails(room.code, room.guest);
-      }, "text-button room-record");
-      const winner = venues[room.winner]?.name;
-      open.append(element("small", [room.sample && "Sample room",
-        room.created ? dates.format(room.created) : outingLabels[room.outing],
-        room.area === "montmartre" && areaLabels[room.area], winner].filter(Boolean).join(" · ")));
-      row.append(open);
-      list.append(row);
-    }
-    contents.push(element("h3", heading), list);
-  }
-  if (!account?.signedIn) contents.push(element("p", "Sign in to keep room history and receive invites from friends."), signInLink("rooms"));
-  contents.push(entryForm("Code from your invite", "e.g. 3CD1-7EA0-52F9-B304", 24, "Join with a code", code => {
+  const codeEntry = element("details", undefined, "social-drawer");
+  codeEntry.append(element("summary", "Join with a code"), entryForm("Code from your invite", "e.g. 3CD1-7EA0-52F9-B304", 24, "Join room", code => {
     const normalized = code.toLowerCase().replace(/[\s-]/g, "");
     if (!roomCodePattern.test(normalized)) return accountStatus("Check the code on your invite and try again.");
     location.assign(inviteLink(normalized));
   }));
+  contents.push(codeEntry);
+  if (!account?.signedIn) contents.push(signInLink("rooms"));
   openSheet("My rooms", contents, "rooms");
 }
 
@@ -504,7 +604,7 @@ function showRoomSummary(room) {
   const details = element("dl", undefined, "room-summary");
   const fields = [["Created by", room.creator], ["People", room.people.join(", ")],
     ["Created", dates.format(room.created)], ["Outing", outingLabels[room.outing]]];
-  if (room.area === "montmartre") fields.push(["Where", room.geometry ? room.geometry.label+" · "+room.geometry.radiusKm+" km" : areaLabels[room.area]]);
+  if (room.geometry || room.area === "montmartre") fields.push(["Where", room.geometry ? room.geometry.label+" · "+room.geometry.radiusKm+" km" : areaLabels[room.area]]);
   for (const [label, value] of fields) {
     const line = element("div");
     line.append(element("dt", label), element("dd", value));
@@ -514,7 +614,7 @@ function showRoomSummary(room) {
   for (const winner of [...room.winners].reverse()) {
     const row = element("li", undefined, "winner-record");
     const venue = venueFor(winner.place,room);
-    if (venue) row.append(photoOf(venue));
+    if (venue?.photo !== undefined) row.append(photoOf(venue));
     const info = element("div");
     info.append(element("strong", venue?.name ?? "Group pick"));
     if (winner.time) info.append(element("small", dates.format(winner.time)));
@@ -558,11 +658,7 @@ function openSampleFromHash() {
 }
 
 function inviteFriends() {
-  if (!account?.handle) {
-    friendsMenu();
-    return;
-  }
-  const friends = account.friends.filter(friend => friend.accepted);
+  const friends = (account?.friends ?? []).filter(friend => friend.accepted);
   const contents = [];
   if (friends.length) {
     const list = element("ul", undefined, "people");
@@ -583,10 +679,24 @@ function inviteFriends() {
       list.append(row);
     }
     contents.push(list);
-  } else {
-    contents.push(element("p", "Add a friend by their Blinder username. You can invite them after they accept."));
   }
-  contents.push(button("My friends", friendsMenu, "secondary"));
+  if (visibleDemoFriends().length) {
+    const list = element("ul", undefined, "social-list");
+    for (const {name} of visibleDemoFriends()) {
+      const row = element("li");
+      const joined = view.people.some(person => person.simulated && person.name === name);
+      const add = button(joined ? "Joined" : "Add", async () => {
+        add.disabled = true;
+        if (await act({type:"add-demo", name})) inviteFriends();
+        else add.disabled = false;
+      }, "text-button");
+      add.disabled = joined;
+      row.append(element("span", name[0], "social-avatar"), element("strong", name, "social-copy"), add);
+      list.append(row);
+    }
+    contents.push(element("h3", "Demo friends"), list);
+  }
+  contents.push(button("Share link", shareInvite, "secondary"));
   openSheet("Invite friends", contents, "invite-friends");
 }
 
@@ -680,7 +790,44 @@ function links(place, names, style = "secondary") {
   });
 }
 
+async function loadGoogleCard(id) {
+  if (loadingCard === id) return;
+  loadingCard = id;
+  try {
+    const card = await request("./api/rooms/" + view.code + "?card=" + encodeURIComponent(id));
+    if (loadingCard !== id || ![view.next,view.proposal].includes(id)) return;
+    currentCard = card;
+    render();
+  } catch {
+    if (loadingCard === id && [view.next,view.proposal].includes(id)) {
+      screen.replaceChildren(panel("Place unavailable", [button("Try again", () => loadGoogleCard(id))]));
+    }
+  } finally {
+    if (loadingCard === id) loadingCard = null;
+  }
+}
+
 function photoOf(place, className = "") {
+  if (place.credits) {
+    const media = element("div", undefined, "place-media");
+    if (place.image) {
+      const img = element("img", undefined, className);
+      img.src = place.image;
+      img.alt = place.name;
+      img.draggable = false;
+      img.onerror = () => img.remove();
+      media.append(img);
+    }
+    const credits = element("small", "Google Maps", "map-credit");
+    for (const credit of place.credits) {
+      if (!credit.name) continue;
+      const link = element("a",credit.name);
+      if (credit.url?.startsWith("https://")) { link.href=credit.url; link.target="_blank";link.rel="noopener noreferrer"; }
+      credits.append(" · ",link);
+    }
+    media.append(credits);
+    return media;
+  }
   const photo = element("div", undefined, `photo ${className}`);
   const tile = place.photo % 12;
   if (place.photo >= 12) photo.classList.add("outing-photo");
@@ -699,7 +846,7 @@ function details(id) {
   openSheet(place.name, [
     photoOf(place), element("h2", place.dish), element("p", place.description),
     ...(place.address ? [element("p", place.address)] : []),
-    tags, ...related, element("p", place.address ? "Illustrative photo." : "Sample venue and illustrative photo.", "caption"),
+    tags, ...related, ...(place.credits ? [] : [element("p", place.address ? "Illustrative photo." : "Sample venue and illustrative photo.", "caption")]),
   ], "picks");
 }
 
@@ -709,7 +856,7 @@ function cardOf(id) {
   const info = element("div", undefined, "card-info");
   const title = element("div");
   title.append(element("h2", place.name), element("p", place.dish));
-  if (place.address) title.append(element("small", "Illustrative photo", "photo-note"));
+  if (place.address && !place.credits) title.append(element("small", "Illustrative photo", "photo-note"));
   info.append(title, button("Details", () => details(id), "text-button details-button"));
   card.append(photoOf(place, "card-photo"), info);
   return card;
@@ -719,7 +866,10 @@ function swipeOptions(card) {
   const choices = element("div", undefined, "votes");
   const id = view.next;
   const choose = (choice) => act({ type: "vote", place: id, choice });
-  for (const [symbol, label, choice] of [["×", "Pass", "pass"], ["★", "Favorite", "favorite"], ["♥", "Like", "like"]]) {
+  const buttons = [["×", "Pass", "pass"], ["♥", "Like", "like"]];
+  if (!view.instant) buttons.splice(1,0,["★","Favorite","favorite"]);
+  else choices.classList.add("binary");
+  for (const [symbol, label, choice] of buttons) {
     const choiceButton = button(label, () => choose(choice), `vote ${choice}`);
     const icon = element("span", symbol);
     icon.setAttribute("aria-hidden", "true");
@@ -730,7 +880,7 @@ function swipeOptions(card) {
   card.classList.add("draggable");
   let gesture;
   card.addEventListener("pointerdown", (event) => {
-    if (!event.isPrimary || event.button !== 0 || event.target.closest("button") || busy) return;
+    if (!event.isPrimary || event.button !== 0 || event.target.closest("button,a") || busy) return;
     gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
     card.setPointerCapture(event.pointerId);
   });
@@ -738,10 +888,12 @@ function swipeOptions(card) {
     if (gesture?.id !== event.pointerId) return;
     const x = event.clientX - gesture.x;
     if (Math.abs(x) > Math.abs(event.clientY - gesture.y)) {
+      card.dataset.intent = Math.abs(x) > 25 ? (x > 0 ? "Like" : "Pass") : "";
       card.style.transform = `translateX(${Math.max(-60, Math.min(x, 60))}px) rotate(${x / 20}deg)`;
     }
   });
   const reset = () => {
+    delete card.dataset.intent;
     card.style.transform = "";
     gesture = undefined;
   };
@@ -766,7 +918,19 @@ function peopleList(administrative = false) {
   const list = element("ul", undefined, "people");
   for (const person of view.people) {
     const item = element("li");
-    item.append(element("span", person.name));
+    item.append(element("span", person.name + (person.simulated ? " · Demo" : "")));
+    if (administrative && !view.direct && person.id !== view.people[0].id) {
+      const remove = button("Remove", () => {
+        openSheet("Remove from room?", [
+          element("p", person.name + " will leave this room. Your friends list stays the same."),
+          button("Remove from room", async () => {
+            if (await act({type:"remove-member",member:person.id})) sheet.close();
+          }),
+          button("Cancel", roomMenu, "secondary"),
+        ]);
+      }, "text-button");
+      item.append(remove);
+    }
     if (person.paused) item.append(element("small", "Watching"));
     if (administrative && person.id !== view.people[0].id && !person.paused && view.active > 2
       && ["swipe", "confirm"].includes(view.phase)) {
@@ -789,6 +953,7 @@ function roomMenu() {
     feeds.append(control);
   }
   const options = [button("Room description",editDescription,"text-button"),feeds, peopleList(view.host), button("Rename room", renameRoom, "text-button")];
+  if (view.geometry) options.unshift(element("p", [outingLabels[view.outing],view.geometry.label,view.geometry.radiusKm+" km"].join(" · ")));
   if (account?.signedIn && !view.linked && key) options.push(button("Save to my rooms", async () => {
     if (await act({ type: "link-account" })) {
       localStorage.removeItem(keyName(view.code));
@@ -798,7 +963,8 @@ function roomMenu() {
     }
   }, "secondary"));
   if (view.phase === "lobby") {
-    options.unshift(...inviteControls());
+    if (view.host) options.push(button("Edit outing", editSettings, "text-button"));
+    options.push(...inviteControls());
   }
   if (view.host && view.phase === "confirm" && view.canExtend) {
     options.push(button("Add more places", () => {
@@ -825,8 +991,6 @@ function showMatches(current) {
 
 function render() {
   refreshRoomMenu();
-  outingChip.textContent = !view ? "" : view.area === "montmartre"
-    ? `${outingLabels[view.outing]} · ${view.geometry?.label || "Montmartre"}` : outingLabels[view.outing];
   screen.replaceChildren();
   if (!view) {
     screen.append(document.querySelector("#home").content.cloneNode(true));
@@ -835,45 +999,72 @@ function render() {
     const outing = screen.querySelector("#outing");
     for (const [value, label] of Object.entries(outingLabels)) outing.add(new Option(label, value));
 
+    outing.addEventListener("change",refreshSourceNote);
     if (roomCode) {
       screen.querySelector("h1").textContent = "Join your friends.";
       screen.querySelector("#join-submit").textContent = "Join the room →";
       screen.querySelector("#outing-field").hidden = true;
       screen.querySelector("#area-field").hidden = true;
-      screen.querySelector("#room-name-field").hidden = true;
+      screen.querySelector("#room-name-field").open = true;
+      screen.querySelector("#room-name-field summary").hidden = true;
+      screen.querySelector("#title-field").hidden = true;
+      screen.querySelector("#nickname").placeholder = "Your name";
+      screen.querySelector("#nickname").required = true;
+      screen.querySelector("#try-demo").hidden = true;
       screen.querySelector(".form-fields").classList.add("joining");
     } else addDeckFields(screen.querySelector("#join-form"),screen.querySelector("#area-field"));
     screen.querySelector("#join-form").addEventListener("submit", join);
-    screen.querySelector("#try-demo").addEventListener("click", () => startDemo());
+    screen.querySelector("#try-demo").addEventListener("click", () => {
+      if (screen.querySelector(".area-picker")?.requireConfirmed()) startDemo();
+    });
     return;
   }
   installButton.hidden = true;
 
   if (view.phase === "lobby") {
-    const canStart = view.people.length >= 2;
-    const hint = element("p", canStart ? "Start when everyone is here." : "Waiting for a friend to join. Start swiping turns on when someone joins.");
-    hint.id = "lobby-start-hint";
-    const start = button("Start swiping", () => act({ type: "start" }), "secondary");
-    start.disabled = !canStart;
-    start.setAttribute("aria-describedby", hint.id);
-    screen.append(panel(view.title || "Group room", [
-      button(view.title ? "Rename room" : "Name room", renameRoom, "text-button room-name-button"),
-      ...(view.description ? [element("p", view.description, "invite-preview")] : []),
-      button(view.description ? "Edit description" : "Add description", editDescription, "text-button"),
-      ...(view.host ? [button("Outing settings",editSettings,"secondary"),hint] : []),
-      peopleList(),
-      ...inviteControls(),
-      ...(view.host ? [start] : [
-        element("p", "Waiting for the host to start."),
-      ]),
-    ]));
+    const ready = view.people.length >= 2;
+    const body = [];
+    if (view.description) body.push(element("p", view.description, "invite-preview"));
+    if (view.geometry) {
+      const summary = element("div", undefined, "outing-summary");
+      if (view.title !== outingLabels[view.outing] + " together") summary.append(element("strong", outingLabels[view.outing]));
+      summary.append(element("p", view.geometry.label + " · " + view.geometry.radiusKm + " km"));
+      if (view.host) summary.append(button("Edit", editSettings, "text-button"));
+      body.push(summary);
+    }
+    body.push(peopleList(view.host));
+    if (view.direct && !view.geometry) body.push(button("Choose an outing", editSettings));
+    else if (view.host && ready) {
+      const start = button("Start swiping", async () => {
+        start.disabled = true;
+        start.textContent = "Finding places…";
+        if (!await act({type:"start"})) {
+          start.disabled = false;
+          start.textContent = "Start swiping";
+        }
+      });
+      body.push(start);
+    }
+    if (!view.direct) {
+      if (view.host) body.push(button("Invite friends", inviteFriends, ready ? "secondary" : "primary"));
+      body.push(button("Share link", shareInvite, "secondary"));
+    }
+    if (!ready || !view.host) body.push(element("p", view.host ? "You can start when a friend joins." : "Waiting for the host to start.", "caption"));
+    screen.append(panel(view.title || "Your room", body));
+    return;
+  }
+
+  const cardId = view.phase === "swipe" ? view.next : view.proposal;
+  if (typeof cardId === "string" && cardId.startsWith("google:") && currentCard?.id !== cardId) {
+    screen.append(element("p", "Finding your next place…", "caption"));
+    loadGoogleCard(cardId);
     return;
   }
 
   if (view.notice) screen.append(element("p", view.notice, "notice"));
   if (view.phase === "swipe" && view.next !== null) {
     const heading = element("div", undefined, "heading-row");
-    heading.append(element("h1", "Pick your places"), element("span", `${view.swiped + 1} / ${view.total}`, "counter"));
+    heading.append(element("h1", (view.outing === "any" ? "Pick a place" : outingLabels[view.outing]) + (view.discovery === "demo" ? " · Demo" : "")), element("span", `${view.swiped + 1} / ${view.total}`, "counter"));
     const progress = element("div", undefined, "progress");
     progress.setAttribute("aria-hidden", "true");
     const fill = element("span");
@@ -889,7 +1080,7 @@ function render() {
     screen.append(panel(view.paused ? "You’re watching" : "Waiting for the group", [
       element("p", view.paused
         ? "You’ll see the group’s pick here. You can vote again next round."
-        : "The group pick appears here when everyone finishes."),
+        : "You’ll see a match as soon as everyone likes the same place."),
     ]));
     return;
   }
@@ -905,7 +1096,7 @@ function render() {
   }
 
   const heading = element("div", undefined, "heading-row");
-  heading.append(element("h1", view.phase === "done" ? "You’re going here" : "Your group pick"));
+  heading.append(element("h1", view.phase === "done" ? "It’s a match!" : "Your group pick"));
   screen.append(heading, cardOf(view.proposal));
   const actions = element("section", undefined, "confirm-actions");
   if (view.phase === "done") {
@@ -913,9 +1104,9 @@ function render() {
     if (winner.address) actions.append(element("p", winner.address));
     actions.append(...links(winner, [["directions", "Get directions in Google Maps"], ["booking", "Book a table"]]));
     if(demo?.settings.chat) actions.append(button("Back to chat",()=>demoConversation(demo.settings.chat),"secondary"));
-    if (!demo) actions.append(button("Open room chat", openChat, "secondary"));
-    actions.append(element("p", winner.address ? "Everyone who voted agreed." : "Everyone who voted agreed. This is a sample venue.", "caption"));
-    if (view.host) actions.append(button("Start another round", restart, "secondary"));
+    if (!demo && !view.instant) actions.append(button("Open room chat", openChat, "secondary"));
+    if (!view.instant) actions.append(element("p", winner.address ? "Everyone who voted agreed." : "Everyone who voted agreed. This is a sample venue.", "caption"));
+    if (view.host) actions.append(button("Start another round", restart, "text-button"));
   } else {
     const confirm = (choice) => act({ type: "confirm", place: view.proposal, choice });
     if (view.agreed || view.paused) {
@@ -948,6 +1139,7 @@ function update(next) {
   view = next;
   if (!demo) rememberGuestRoom(next);
   if (changed && sheet.open && sheetMode === "picks") sheet.close();
+  if (changed && next.instant) toast.hidden = true;
   const scene = ({ revision, activity, messages, ...visible }) => JSON.stringify(visible);
   if (!previous || scene(previous) !== scene(next)) render();
   refreshFeed();
@@ -962,7 +1154,7 @@ function update(next) {
   if (message && !message.mine && message.id > (previous.messages?.at(-1)?.id ?? 0)) {
     tell(`${message.sender} sent a message.`);
   } else if (activity && activity.id > (previous.activity?.at(-1)?.id ?? 0)) {
-    tell(activity.text);
+    if (!changed || !view.instant) tell(activity.text);
   }
 }
 
@@ -971,16 +1163,16 @@ async function join(event) {
   if (busy) return;
   busy = true;
   const form = event.currentTarget;
-  const submit = form.querySelector("button");
+  const submit = form.querySelector("#join-submit");
   submit.disabled = true;
   const data = new FormData(form);
-  const name = data.get("name");
+  const name = data.get("name").trim() || "Host";
   const outing = data.get("outing");
-  const area = "montmartre";
+  const area = "nearby";
   try {
     const { key: newKey, view: next } = await request(roomCode ? `./api/rooms/${roomCode}` : "./api/rooms", {
       method: "POST", body: JSON.stringify(roomCode ? { type: "join", name } : {
-        name, outing, area, title: data.get("title").trim(), geometry: form.geometry, places:selectedPlaces(form),
+        name, outing, area, title: data.get("title").trim() || outingLabels[outing] + " together", geometry: form.geometry,
       }),
     });
     if (newKey) {
@@ -1005,12 +1197,14 @@ function startDemo(settings = demo?.settings ?? {}) {
   const host = member("solo", "You");
   const outing = settings.outing ?? demo?.room.outing ?? screen.querySelector("#outing")?.value ?? "any";
   const form=screen.querySelector("#join-form");
-  const area=settings.area ?? demo?.room.area ?? "montmartre";
+  const area=settings.area ?? demo?.room.area ?? "nearby";
   const room = createRound(host, outing, area);
-  room.geometry=settings.geometry ?? form?.geometry ?? defaultArea;
-  room.customPlaces=settings.customPlaces ?? (form ? selectedPlaces(form).map((p,i)=>({...p,id:1000+i})) : []);
+  room.instant = true;
+  room.discovery = "demo";
+  room.geometry=settings.geometry ?? form?.geometry ?? initialArea;
+  room.customPlaces=[];
   const deck=roomDeck(room);
-  if(!deck.length){tell("No places here yet. Widen the radius or add a saved place.");return;}
+  if(!deck.length){tell("No demo places here. Try central Athens or Montmartre.");return;}
   settings={...settings,geometry:room.geometry,customPlaces:room.customPlaces};
   room.title = settings.title ?? "";
   room.members.push(...(settings.friends ?? demoFriends).map((name, index) => member(`friend-${index + 1}`, name)));
@@ -1095,7 +1289,7 @@ async function refreshAccount() {
     const changed = JSON.stringify(next) !== JSON.stringify(account);
     const alerted = roomsUnread();
     account = next;
-    const where=screen.querySelector("#area-field");if(changed && where && !roomCode)syncPlaceChoices(where);
+
     let updated = false;
     if (next.signedIn) {
       try {
@@ -1150,9 +1344,9 @@ installButton.addEventListener("click", async () => {
 });
 menuButton.addEventListener("click", roomMenu);
 
-document.querySelector("#nav-menu").onclick = () => openSheet("Menu", [friendsButton, roomsButton, button("My places",myPlaces,"secondary"),button("My profile",myProfile,"secondary"),...(account?.signedIn?[button("Try demo friends",demoFriendsPanel,"text-button")]:[])],"menu");
+document.querySelector("#nav-menu").onclick = () => openSheet("Menu", [friendsButton, roomsButton, button("My profile",myProfile,"secondary"),...(account?.signedIn?[button("Try demo friends",demoFriendsPanel,"text-button")]:[]),pageLink("Terms and privacy","./privacy.html","text-button")],"menu");
 document.addEventListener("keydown", (event) => {
-  if (sheet.open || view?.phase !== "swipe" || view.next === null || event.repeat) return;
+  if (loadingCard || !screen.querySelector(".vote") || sheet.open || view?.phase !== "swipe" || view.next === null || event.repeat) return;
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
   event.preventDefault();
   act({ type: "vote", place: view.next, choice: event.key === "ArrowLeft" ? "pass" : "like" });
@@ -1167,6 +1361,10 @@ document.addEventListener("visibilitychange", refreshAccount);
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
 render();
+if (!roomCode) request("./api/discovery").then(result => {
+  liveDiscovery = result.live;
+  refreshSourceNote();
+}).catch(() => {});
 openSampleFromHash();
 if (requested && !roomCode) tell("Check the invite link or ask the host to share it again.");
 refresh();

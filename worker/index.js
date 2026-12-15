@@ -1,5 +1,6 @@
 import { RoundError, applyAction, areaLabels, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomCodePattern, roomTitle, viewOf } from "../dist/round.js";
 import { accountOf, handleAccount, invitedName, prepareRoomInvites, validSavedPlace } from "./profiles.js";
+import { nearbyIds, googleCard } from "./places.js";
 import { validArea } from "../dist/geography.js";
 import { archiveStatements, handleArchive } from "./archive.js";
 
@@ -85,9 +86,10 @@ async function saveNewRoom(db, room, accountId, handles, now, expires, pair) {
   throw new RoundError("Could not create a room. Try again.", 503);
 }
 
-async function handleApi(request, db, context) {
+async function handleApi(request, db, context, placesKey) {
   if (!db) throw new RoundError("Shared rooms are temporarily unavailable. You can still try the solo demo.", 503);
   const path = new URL(request.url).pathname;
+  if (path === "/api/discovery") return json({ live: Boolean(placesKey) });
   if (path === "/api/account") return handleAccount(request, db, { bodyOf, hash, json });
   const accountId = accountOf(request);
   if (path === "/api/threads") return handleArchive(request, db, accountId, { bodyOf, json, lifetime: ROOM_LIFETIME });
@@ -103,7 +105,7 @@ async function handleApi(request, db, context) {
     const me = await db.prepare("SELECT handle,display_name AS name FROM profiles WHERE account_id=?").bind(accountId).first();
     const room = createRound((await makeMember(me.name || me.handle, accountId)).person,"any","montmartre");
     room.members.push((await makeMember(other.name || other.handle,other.id)).person);
-    room.direct = true; room.created = Date.now(); room.title = me.handle + " & " + other.handle;
+    room.instant = true; room.direct = true; room.created = Date.now(); room.title = me.handle + " & " + other.handle;
     return json({code:await saveNewRoom(db,room,accountId,undefined,room.created,253402300799000,pair)});
   }
   if (path === "/api/rooms" && request.method === "POST") {
@@ -116,14 +118,17 @@ async function handleApi(request, db, context) {
     if (typeof area !== "string" || !Object.hasOwn(areaLabels, area)) {
       throw new RoundError("Choose a supported area.", 400);
     }
+    if (area === "nearby" && !validArea(body.geometry)) throw new RoundError("Confirm the area first.", 400);
     const { key, person } = await makeMember(body.name, accountId);
     const room = createRound(person, outing, area);
     if (body.title) room.title = roomTitle(body.title);
     if (body.geometry !== undefined) {
-      if (!validArea(body.geometry) || area !== "montmartre") throw new RoundError("Choose a valid map area.",400);
+      if (!validArea(body.geometry) || !["montmartre","nearby"].includes(area)) throw new RoundError("Choose a valid map area.",400);
       room.geometry = body.geometry;
     }
-    if (body.places !== undefined) {
+    room.instant = true;
+    if (room.geometry) room.discovery = placesKey ? "google" : "demo";
+    if (body.places !== undefined && !room.geometry) {
       if (!Array.isArray(body.places) || body.places.length > 12 || !body.places.every(validSavedPlace)) throw new RoundError("Choose up to 12 saved places.",400);
       room.customPlaces = body.places.map((p,i) => ({id:1000+i,name:p.name.trim(),address:p.address.trim()}));
     }
@@ -159,17 +164,20 @@ async function handleApi(request, db, context) {
     const roomView = (person, revision = row.revision) => viewOf(room, person, code, revision, row.expires_at);
     const previousActivity = room.activity?.at(-1)?.id;
     const previousPhase = room.phase;
+    const removed = action?.type === "remove-member" && room.members.find(m => m.id === action.member);
     let person;
     let guestKey;
     if (joining) {
       const existing = accountId && room.members.find(candidate => candidate.accountId === accountId);
       if (existing) return json({ view: roomView(existing) });
+      if ((tokenHash && room.removedKeys?.includes(tokenHash)) || (!directInvite && accountId && room.removedAccounts?.includes(accountId))) throw new RoundError("Ask the host for a new invitation.",403);
       if (room.direct) throw new RoundError("Private conversation.",403);
       if (room.phase !== "lobby") throw new RoundError("The round has already started.");
       if (room.members.length >= MAX_MEMBERS) throw new RoundError("This room is full.");
       const invite = await makeMember(directInvite ? await invitedName(db, accountId, code) : action.name, accountId);
       person = invite.person;
       if (!accountId) guestKey = invite.key;
+      if (directInvite && room.removedAccounts) room.removedAccounts=room.removedAccounts.filter(id=>id!==accountId);
       room.members.push(person);
       recordActivity(room, `${person.name} joined the room.`);
     } else {
@@ -177,7 +185,15 @@ async function handleApi(request, db, context) {
         && (!candidate.accountId || candidate.accountId === accountId));
       person = room.members.find(candidate => accountId && candidate.accountId === accountId) || savedGuest;
       if (!person) throw new RoundError("Join this room to continue.", 401);
-      if (!action) return json({ view: roomView(person) });
+      if (!action) {
+        const card = new URL(request.url).searchParams.get("card");
+        if (!card) return json({ view: roomView(person) });
+        const current = roomView(person);
+        if (!placesKey || !card.startsWith("google:") || (card !== current.next && card !== current.proposal)) {
+          throw new RoundError("Open the current place in your room.", 403);
+        }
+        return json(await googleCard(placesKey, card));
+      }
       if (action.type === "link-account") {
         if (!accountId || !key || person.tokenHash !== tokenHash || person.accountId
           || room.members.some(candidate => candidate.accountId === accountId)) {
@@ -188,11 +204,23 @@ async function handleApi(request, db, context) {
         if (action.type === "settings") {
           if ((!room.direct && room.host !== person.id) || room.phase !== "lobby") throw new RoundError("The host can change the outing before voting.",403);
           if (!Object.hasOwn(outingLabels,action.outing) || !validArea(action.geometry) || !Array.isArray(action.places) || action.places.length>12 || !action.places.every(validSavedPlace)) throw new RoundError("Check the outing settings.",400);
-          room.outing=action.outing;room.area="montmartre";room.geometry=action.geometry;
+          room.outing=action.outing;room.area="nearby";room.geometry=action.geometry;
+          room.instant = true;
+          room.discovery = placesKey ? "google" : "demo";
+          delete room.placeIds;
           room.customPlaces ??= [];
           for(const p of action.places) if(!room.customPlaces.some(x=>x.name===p.name && x.address===p.address))
             room.customPlaces.push({id:1000+room.customPlaces.length,name:p.name,address:p.address});
-        } else applyAction(room, person, action);
+        } else {
+          if (action.type === "start" && room.direct && !room.geometry) throw new RoundError("Choose where to go first.",400);
+          if (action.type === "start" && room.phase === "lobby" && room.members.length >= 2 && room.geometry
+            && (person.id === room.host || room.direct) && placesKey) {
+            room.placeIds = await nearbyIds(placesKey, room.geometry, room.outing);
+            room.discovery = "google";
+            room.instant = true;
+          }
+          applyAction(room, person, action);
+        }
       }
     }
 
@@ -203,6 +231,12 @@ async function handleApi(request, db, context) {
     const archiveNeeded = joining || previousPhase !== room.phase || ["rename", "describe", "settings", "link-account", "message"].includes(action?.type)
       || previousActivity !== room.activity?.at(-1)?.id;
     const archive = archiveNeeded ? archiveStatements(db, room, code, nextRevision, serialized, room.created ?? row.expires_at - ROOM_LIFETIME) : [];
+    if (removed?.accountId) {
+      for (const [table,column] of [["room_archive_members","account_id"],["room_invites","recipient_id"]]) {
+        archive.push(db.prepare("DELETE FROM " + table + " WHERE code=? AND " + column + "=? AND EXISTS (SELECT 1 FROM rooms WHERE code=? AND revision=? AND state=?)")
+          .bind(code,removed.accountId,code,nextRevision,serialized));
+      }
+    }
     const [saved] = archive.length ? await db.batch([update, ...archive]) : [await update.run()];
     if (saved.meta.changes) {
       return json({ ...(guestKey ? { key: guestKey } : {}), view: roomView(person, nextRevision) });
@@ -219,7 +253,7 @@ export function createWorker(assets) {
       const { pathname } = new URL(request.url);
       if (pathname.startsWith("/api/")) {
         try {
-          return await handleApi(request, env.DB, context);
+          return await handleApi(request, env.DB, context, env.GOOGLE_PLACES_API_KEY);
         } catch (error) {
           if (error instanceof RoundError) return json({ error: error.message }, error.status);
           return json({ error: "Could not reach the room. Try again." }, 503);
