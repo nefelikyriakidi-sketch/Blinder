@@ -1,3 +1,4 @@
+import { matchScreen } from "./match.js";
 import {defaultArea, athensArea} from "./geography.js";
 import {areaPicker} from "./area-map.js";
 import {profilePanel, placesPanel, readGuestProfile} from "./profile.js";
@@ -1105,19 +1106,18 @@ function render() {
     return;
   }
 
-  const heading = element("div", undefined, "heading-row");
-  heading.append(element("h1", view.phase === "done" ? "It’s a match!" : "Your group pick"));
-  screen.append(heading, cardOf(view.proposal));
   const actions = element("section", undefined, "confirm-actions");
   if (view.phase === "done") {
     const winner = venueFor(view.proposal);
-    if (winner.address) actions.append(element("p", winner.address));
-    actions.append(...links(winner, [["directions", "Get directions in Google Maps"], ["booking", "Book a table"]]));
+    screen.append(matchScreen(winner, view, {element,button,details,photoOf,act}));
     if(demo?.settings.chat) actions.append(button("Back to chat",()=>demoConversation(demo.settings.chat),"secondary"));
     if (!demo && !view.instant) actions.append(button("Open room chat", openChat, "secondary"));
     if (!view.instant) actions.append(element("p", winner.address ? "Everyone who voted agreed." : "Everyone who voted agreed. This is a sample venue.", "caption"));
     if (view.host) actions.append(button("Start another round", restart, "text-button"));
   } else {
+    const heading = element("div", undefined, "heading-row");
+    heading.append(element("h1", "Your group pick"));
+    screen.append(heading, cardOf(view.proposal));
     const confirm = (choice) => act({ type: "confirm", place: view.proposal, choice });
     if (view.agreed || view.paused) {
       actions.append(element("p", view.paused ? "You’re watching this round." : "Waiting for the group.", "caption"));
@@ -1253,6 +1253,7 @@ async function act(action) {
     }
     if(demo?.settings.chat && next.phase==="done" && view.phase!=="done") recordDemoWinner(demo.settings.chat,venueFor(next.proposal));
     update(next);
+    if (action.type === "add-clip") tell("TikTok added to this match.");
     if (subject) tell(previousFavorite === null ? `Favorite set to ${subject.name}` : `Favorite moved to ${subject.name}`);
     return true;
   } catch (error) {

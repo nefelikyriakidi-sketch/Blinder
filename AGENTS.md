@@ -84,6 +84,7 @@ When the user requests a durable behavior change, record it here or in the relev
 - Keep the PWA usable in a desktop browser and installable on phones.
 
 - Keep Google Places testing free of charges. Use an unbilled Maps Demo Key only in local tests. Leave billing and public Google discovery disabled during testing.
+- Keep swiping simple. Show richer information after the match, using the venue’s own Instagram and visitor or creator perspectives on TikTok.
 - Treat “status” as a request for what works today, what is simulated, and what remains planned.
 
 ## Project Status

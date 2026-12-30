@@ -9,6 +9,8 @@ const types = {
   "app.js": "text/javascript; charset=utf-8",
   "round.js": "text/javascript; charset=utf-8",
   "venues.js": "text/javascript; charset=utf-8",
+  "match.js": "text/javascript; charset=utf-8",
+  "match.css": "text/css; charset=utf-8",
   "social-list.css": "text/css; charset=utf-8",
   "styles.css": "text/css; charset=utf-8",
   "sw.js": "text/javascript; charset=utf-8",
@@ -33,7 +35,7 @@ const archive = await readFile(new URL("worker/archive.js", root), "utf8");
 const worker = await readFile(new URL("worker/index.js", root), "utf8");
 const profileImport = 'import { RoundError, roomCodePattern } from "../dist/round.js";';
 const archiveImport = 'import { RoundError, ensurePreviousWinner, roomTitle } from "../dist/round.js";';
-const workerImports = 'import { RoundError, applyAction, areaLabels, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomCodePattern, roomTitle, viewOf } from "../dist/round.js";\n'
+const workerImports = 'import { RoundError, applyAction, areaLabels, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomCodePattern, roomTitle, tikTokPost, viewOf } from "../dist/round.js";\n'
   + 'import { accountOf, handleAccount, invitedName, prepareRoomInvites, validSavedPlace } from "./profiles.js";\n'
   + 'import { nearbyIds, googleCard } from "./places.js";\n'
   + 'import { validArea } from "../dist/geography.js";\n'

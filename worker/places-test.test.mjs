@@ -63,3 +63,21 @@ test("Google quota or authentication failure never starts a live session", async
     calls.mock.restore();
   }
 });
+
+test("the unbilled card includes match details without another call", async t => {
+  const calls = t.mock.method(globalThis,"fetch",async (url,opts)=>{
+    const fields = opts.headers["X-Goog-FieldMask"];
+    assert.match(fields,/currentOpeningHours.openNow/);
+    assert.doesNotMatch(fields,/photos|reviews/);
+    return Response.json({displayName:{text:"Cafe"},rating:4.3,userRatingCount:123,
+      priceLevel:"PRICE_LEVEL_MODERATE",currentOpeningHours:{openNow:false,weekdayDescriptions:["Monday closed"]},
+      websiteUri:"https://example.com/",internationalPhoneNumber:"+30 210 123 4567"});
+  });
+  const result = await googleCard({key,reserve(){}}, "google:abc");
+  assert.equal(calls.mock.callCount(),1);
+  assert.equal(result.ratingCount,123);
+  assert.equal(result.price,"Moderate");
+  assert.equal(result.open,false);
+  assert.equal(result.website,"https://example.com/");
+  assert.deepEqual(result.hours,["Monday closed"]);
+});

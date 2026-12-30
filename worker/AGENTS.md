@@ -21,6 +21,8 @@ Serve the Blinder PWA and synchronize shared rounds across browsers.
 - Validate the host’s area and outing when creating a room and keep both in its saved summary. Older rooms use sample venues and fall back to the mixed deck when the outing is absent.
 - Members can edit the room description after creation. Keep older saved place snapshots readable. Use the confirmed circle for new outings.
 - Search once at the start of a shared round, using the outing and radius in metres. Only persist Google place IDs. Limit card requests to a participant’s current card or match. Return attribution with photo and place data. Never expose the API key. Use labelled local decks without the key and report live search errors directly.
+- Include rating, cost level, opening hours, phone and website when available in the existing unbilled details request. Do not fetch extra Google data when a match appears.
+- Only room members can add posts to the current match. Strip tracking parameters. Allow only public TikTok post paths or recognized short links. Resolve at most one TikTok redirect without following it. Only contributors and hosts can remove shared posts. Keep links out of archived history.
 - New rooms use the instant match rule. Preserve older room state. Guard host removals by revision and remove the member’s archive access and invitation in the same transaction.
 - Direct chat rooms belong to an accepted friend pair, reuse the same room in either direction, and admit only those two members. Public room code expiry applies to shared outing invitations.
 - Keep profile photos, display names and personal place lists tied to the signed-in account.
@@ -34,7 +36,7 @@ Serve the Blinder PWA and synchronize shared rounds across browsers.
 
 ## Verification
 
-- Run `node --test worker/places-test.test.mjs` on mocked responses. Verify the setup page stays local and that disconnect restores sample decks.
+- Run `node --test worker/*.test.mjs` on mocked responses. Verify the setup page stays local and that disconnect restores sample decks.
 - Run `node worker/build.mjs` from the repository root and check the generated Worker.
 - Check the outing filters, radius, empty results, missing photos and card access with mocked Google responses. Verify real results separately when credentials are available.
 - Verify a host and two guests can finish the same round without exposing individual votes.

@@ -62,8 +62,12 @@ export async function nearbyIds(key, geometry, outing) {
 export async function googleCard(key, id) {
   const demo = typeof key === "object";
   const placeId = id.slice("google:".length);
+  // Use the existing unbilled details request. Keep the production field mask unchanged.
+  const extra = demo
+    ? "rating,userRatingCount,priceLevel,currentOpeningHours.openNow,currentOpeningHours.weekdayDescriptions,websiteUri,internationalPhoneNumber"
+    : "photos";
   const place = await googleRequest(key, "places/" + encodeURIComponent(placeId),
-    "displayName,formattedAddress,primaryTypeDisplayName,googleMapsUri,attributions" + (demo ? "" : ",photos"));
+    "displayName,formattedAddress,primaryTypeDisplayName,googleMapsUri,attributions," + extra);
   const name = place.displayName?.text;
   if (!name) throw new RoundError("This place is unavailable.", 503);
   const address = place.formattedAddress || "";
@@ -73,7 +77,16 @@ export async function googleCard(key, id) {
     maps: place.googleMapsUri, directions: "https://www.google.com/maps/dir/?" + directions,
     credits: (place.attributions ?? []).map(item => ({ name: item.provider, url: item.providerUri })),
   };
-  if (demo) return { ...result, illustrative: true };
+  if (demo) return {
+    ...result, illustrative: true,
+    rating: place.rating, ratingCount: place.userRatingCount,
+    price: { PRICE_LEVEL_FREE:"Free", PRICE_LEVEL_INEXPENSIVE:"Inexpensive",
+      PRICE_LEVEL_MODERATE:"Moderate", PRICE_LEVEL_EXPENSIVE:"Expensive",
+      PRICE_LEVEL_VERY_EXPENSIVE:"Very expensive" }[place.priceLevel],
+    open: place.currentOpeningHours?.openNow, hours: place.currentOpeningHours?.weekdayDescriptions,
+    website: /^https?:\/\//i.test(place.websiteUri) ? place.websiteUri : undefined,
+    phone: place.internationalPhoneNumber,
+  };
   const photo = place.photos?.[0];
   if (photo?.name) {
     try {

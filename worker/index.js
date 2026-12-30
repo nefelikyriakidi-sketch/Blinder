@@ -1,4 +1,4 @@
-import { RoundError, applyAction, areaLabels, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomCodePattern, roomTitle, viewOf } from "../dist/round.js";
+import { RoundError, applyAction, areaLabels, createRound, ensurePreviousWinner, member, outingLabels, recordActivity, roomCodePattern, roomTitle, tikTokPost, viewOf } from "../dist/round.js";
 import { accountOf, handleAccount, invitedName, prepareRoomInvites, validSavedPlace } from "./profiles.js";
 import { nearbyIds, googleCard } from "./places.js";
 import { validArea } from "../dist/geography.js";
@@ -155,6 +155,7 @@ async function handleApi(request, db, context, placesKey) {
   if (!joining && !key && !accountId) throw new RoundError("Join this room to continue.", 401);
   const tokenHash = key ? await hash(key) : null;
 
+  let resolvedId;
   for (let attempt = 0; attempt < 8; attempt++) {
     const row = await db.prepare("SELECT revision, state, expires_at FROM rooms WHERE code = ? AND expires_at > ?")
       .bind(code, Date.now()).first();
@@ -228,7 +229,21 @@ async function handleApi(request, db, context, placesKey) {
             }
             room.instant = true;
           }
-          applyAction(room, person, action);
+          if (action.type === "add-clip" && room.phase === "done" && room.proposal === action.place && !attempt && (room.clips?.length ?? 0) < 3) {
+            const link = tikTokPost(action.url);
+            if (link && !link.id) {
+              // Only resolve one redirect from an allowlisted TikTok share path. Never follow it.
+              try {
+                const redirect = await fetch(link.url, {redirect:"manual",signal:AbortSignal.timeout(3500)});
+                const target = tikTokPost(redirect.headers.get("location"));
+                if (target?.id) {
+                  action.url = target.handle ? target.url : link.url;
+                  if (!target.handle) resolvedId = target.id;
+                }
+              } catch { /* The original share link can still open on TikTok. */ }
+            }
+          }
+          applyAction(room, person, action, resolvedId);
         }
       }
     }

@@ -1,5 +1,14 @@
 import { venueCoordinates, inArea } from "./geography.js";
 export const roomCodePattern = /^(?:[a-f0-9]{12}|[a-f0-9]{16})$/;
+// Keep only the public post path. Discard tracking and share parameters.
+export function tikTokPost(input) {
+  if (typeof input !== "string" || input.length > 2000) return null;
+  const path = input.trim().split(/[?#]/)[0];
+  const post = path.match(/^https:\/\/(?:www\.|m\.)?tiktok\.com\/@([\w.]{0,40})\/(video|photo)\/(\d{15,22})\/?$/i);
+  if (post) return { url: "https://www.tiktok.com/@" + post[1] + "/" + post[2].toLowerCase() + "/" + post[3], id:post[3], handle:post[1] };
+  const short = path.match(/^https:\/\/(?:(?:vm|vt)\.tiktok\.com\/|(?:www\.)?tiktok\.com\/t\/)[a-zA-Z0-9_-]{5,32}\/?$/);
+  return short ? { url:path } : null;
+}
 export const outingLabels = { any: "Anything", coffee: "Coffee", brunch: "Brunch", lunch: "Lunch", dinner: "Dinner", drinks: "Drinks" };
 export const areaLabels = { nearby: "Nearby", sample: "Sample venues", montmartre: "Montmartre, Paris" };
 const sampleDecks = {
@@ -133,8 +142,25 @@ function simulateVotes(round) {
   }
 }
 
-export function applyAction(round, person, action) {
+export function applyAction(round, person, action, resolvedId) {
   const host = person.id === round.host || round.direct;
+  if (action.type === "add-clip" || action.type === "remove-clip") {
+    if (round.phase !== "done" || action.place !== round.proposal) throw new RoundError("Open the current match first.");
+    const clip = tikTokPost(action.url);
+    if (!clip) throw new RoundError("Paste a TikTok post link.",400);
+    if (resolvedId) clip.id = resolvedId;
+    const clips = round.clips ??= [];
+    const existing = clips.find(item => item.url === clip.url || (clip.id && clip.id === item.id));
+    if (action.type === "remove-clip") {
+      if (!existing || !(host || existing.by === person.id)) throw new RoundError("Only the host or contributor can remove this.",403);
+      round.clips = clips.filter(item => item !== existing);
+    } else {
+      if (existing) throw new RoundError("This TikTok is already here.");
+      if (clips.length >= 3) throw new RoundError("This match already has three shared TikToks.");
+      clips.unshift({...clip, by:person.id});
+    }
+    return;
+  }
   if (action.type === "describe") {
     if (typeof action.text !== "string" || action.text.length > 180) throw new RoundError("Use up to 180 characters.",400);
     round.description = action.text.trim(); return;
@@ -249,6 +275,7 @@ export function applyAction(round, person, action) {
         winners: round.winners ?? [],
       });
       delete round.placeIds;
+      delete round.clips;
       recordActivity(round, "The host opened another round.");
       break;
     default:
@@ -276,6 +303,7 @@ export function viewOf(round, person, code, revision, expires) {
     canExtend: !round.extended && available(round).length > 0,
     activity: round.activity ?? [],
     winners: round.winners ?? [],
+    clips: (round.clips ?? []).map(({by,...clip}) => ({...clip, mine:by === person.id})),
     messages: (round.messages ?? []).map(({ memberId, ...message }) => ({ ...message, mine: memberId === person.id })),
   };
 }
