@@ -89,7 +89,7 @@ async function saveNewRoom(db, room, accountId, handles, now, expires, pair) {
 async function handleApi(request, db, context, placesKey) {
   if (!db) throw new RoundError("Shared rooms are temporarily unavailable. You can still try the solo demo.", 503);
   const path = new URL(request.url).pathname;
-  if (path === "/api/discovery") return json({ live: Boolean(placesKey) });
+  if (path === "/api/discovery") return json({ live: Boolean(placesKey), test: typeof placesKey === "object" && !!placesKey });
   if (path === "/api/account") return handleAccount(request, db, { bodyOf, hash, json });
   const accountId = accountOf(request);
   if (path === "/api/threads") return handleArchive(request, db, accountId, { bodyOf, json, lifetime: ROOM_LIFETIME });
@@ -189,9 +189,10 @@ async function handleApi(request, db, context, placesKey) {
         const card = new URL(request.url).searchParams.get("card");
         if (!card) return json({ view: roomView(person) });
         const current = roomView(person);
-        if (!placesKey || !card.startsWith("google:") || (card !== current.next && card !== current.proposal)) {
+        if (!card.startsWith("google:") || (card !== current.next && card !== current.proposal)) {
           throw new RoundError("Open the current place in your room.", 403);
         }
+        if (!placesKey) throw new RoundError("Google Places is paused. Start a new room with sample places.", 429);
         return json(await googleCard(placesKey, card));
       }
       if (action.type === "link-account") {
@@ -214,9 +215,17 @@ async function handleApi(request, db, context, placesKey) {
         } else {
           if (action.type === "start" && room.direct && !room.geometry) throw new RoundError("Choose where to go first.",400);
           if (action.type === "start" && room.phase === "lobby" && room.members.length >= 2 && room.geometry
-            && (person.id === room.host || room.direct) && placesKey) {
-            room.placeIds = await nearbyIds(placesKey, room.geometry, room.outing);
-            room.discovery = "google";
+            && (person.id === room.host || room.direct) && (placesKey || room.instant)) {
+            delete room.placeIds;
+            room.discovery = "demo";
+            if (placesKey) {
+              try {
+                room.placeIds = await nearbyIds(placesKey, room.geometry, room.outing);
+                room.discovery = "google";
+              } catch (error) {
+                if (error.status !== 429 || typeof placesKey !== "object") throw error;
+              }
+            }
             room.instant = true;
           }
           applyAction(room, person, action);
@@ -253,7 +262,7 @@ export function createWorker(assets) {
       const { pathname } = new URL(request.url);
       if (pathname.startsWith("/api/")) {
         try {
-          return await handleApi(request, env.DB, context, env.GOOGLE_PLACES_API_KEY);
+          return await handleApi(request, env.DB, context, env.LOCAL_PLACES_DEMO ?? env.GOOGLE_PLACES_API_KEY);
         } catch (error) {
           if (error instanceof RoundError) return json({ error: error.message }, error.status);
           return json({ error: "Could not reach the room. Try again." }, 503);

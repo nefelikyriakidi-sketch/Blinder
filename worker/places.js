@@ -9,10 +9,13 @@ const nearbyFilters = {
   drinks: { types: ["bar", "cocktail_bar", "pub", "wine_bar"] },
 };
 
-async function googleRequest(key, path, fields, body) {
+async function googleRequest(connection, path, fields, body) {
+  const demo = typeof connection === "object" ? connection : null;
+  demo?.reserve();
+  const key = demo ? demo.key : connection;
   const headers = { "X-Goog-Api-Key": key };
   if (fields) headers["X-Goog-FieldMask"] = fields;
-  const options = { headers, signal: AbortSignal.timeout(9000) };
+  const options = { headers, signal: AbortSignal.timeout(9000), redirect: "error" };
   if (body) {
     headers["Content-Type"] = "application/json";
     options.method = "POST";
@@ -20,9 +23,14 @@ async function googleRequest(key, path, fields, body) {
   }
   try {
     const response = await fetch("https://places.googleapis.com/v1/" + path, options);
+    if (response.status === 429 && demo) {
+      demo.pause();
+      throw new RoundError("Google’s demo limit has been reached.", 429);
+    }
     if (!response.ok) throw Error();
     return await response.json();
-  } catch {
+  } catch (error) {
+    if (error instanceof RoundError) throw error;
     throw new RoundError("Google Maps couldn’t load places. Try again shortly.", 503);
   }
 }
@@ -52,9 +60,10 @@ export async function nearbyIds(key, geometry, outing) {
 }
 
 export async function googleCard(key, id) {
+  const demo = typeof key === "object";
   const placeId = id.slice("google:".length);
   const place = await googleRequest(key, "places/" + encodeURIComponent(placeId),
-    "displayName,formattedAddress,primaryTypeDisplayName,googleMapsUri,photos,attributions");
+    "displayName,formattedAddress,primaryTypeDisplayName,googleMapsUri,attributions" + (demo ? "" : ",photos"));
   const name = place.displayName?.text;
   if (!name) throw new RoundError("This place is unavailable.", 503);
   const address = place.formattedAddress || "";
@@ -64,6 +73,7 @@ export async function googleCard(key, id) {
     maps: place.googleMapsUri, directions: "https://www.google.com/maps/dir/?" + directions,
     credits: (place.attributions ?? []).map(item => ({ name: item.provider, url: item.providerUri })),
   };
+  if (demo) return { ...result, illustrative: true };
   const photo = place.photos?.[0];
   if (photo?.name) {
     try {

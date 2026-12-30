@@ -83,6 +83,7 @@ When the user requests a durable behavior change, record it here or in the relev
 - Keep the Blinder proof of concept framework-free. Use plain HTML, CSS, and JavaScript. Add focused libraries only when they are needed.
 - Keep the PWA usable in a desktop browser and installable on phones.
 
+- Keep Google Places testing free of charges. Use an unbilled Maps Demo Key only in local tests. Leave billing and public Google discovery disabled during testing.
 - Treat “status” as a request for what works today, what is simulated, and what remains planned.
 
 ## Project Status

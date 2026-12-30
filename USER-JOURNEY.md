@@ -1,6 +1,6 @@
 # Blinder · User journey and product status
 
-**15 December 2026** · [Public prototype](https://blinder.clevergoldfinch32.chatgpt.site/)
+[Public prototype](https://blinder.clevergoldfinch32.chatgpt.site/)
 
 ## From a link to a place
 
@@ -16,7 +16,7 @@
 
 **Demo.** The public deck uses four central Athens venues with approximate pins and nine Montmartre venues with illustrative photos. The outing and distance filter this set. For Paris, search for Montmartre or [open the Montmartre preset](https://blinder.clevergoldfinch32.chatgpt.site/?area=montmartre). The solo demo works offline after an online visit. Alex and Jo can join as simulated voters. Their replies and the sample room history are scripted.
 
-**Awaiting configuration.** Google Places discovery is implemented and tested with simulated responses. It needs a server key and live verification. When enabled, the server searches within the confirmed circle and filters by venue type and meal information. Coverage depends on Google’s data. The map picker displays the search circle only.
+**Local Google test.** A tester with an unbilled Maps Demo Key can use the [local setup](README.md#test-google-places-without-billing) on a Mac. Start a room and add Alex or Jo. Google supplies venue data and Blinder shows sample photos. Quota exhaustion returns new rounds to sample places. This flow has been checked with simulated Google responses. Live data still needs verification. The public prototype continues to use the curated decks.
 
 **Outside this test.** Google Maps list import, contact matching, automatic emails, push notifications and account deletion remain future work.
 

@@ -17,6 +17,7 @@ const params = new URL(location.href).searchParams;
 const requested = params.get("room");
 const initialArea = params.get("area") === "montmartre" ? defaultArea : athensArea;
 let liveDiscovery = false;
+let testingPlaces = false;
 let currentCard;
 let loadingCard;
 
@@ -353,7 +354,7 @@ function refreshSourceNote() {
   if (!form?.geometry || roomCode) return;
   const count = roomDeck({instant:true, outing:form.elements.outing.value, geometry:form.geometry, area:"nearby"}).length;
   const note = form.querySelector("#source-note");
-  note.textContent = liveDiscovery ? "" : count ? "Demo · " + count + (count === 1 ? " place" : " places") + " in your area"
+  note.textContent = testingPlaces ? "Google Maps test · Real places, sample photos" : liveDiscovery ? "" : count ? "Demo · " + count + (count === 1 ? " place" : " places") + " in your area"
     : "No demo places here. Try central Athens or Montmartre.";
   form.querySelector("#join-submit").disabled = !liveDiscovery && !count;
 }
@@ -798,9 +799,11 @@ async function loadGoogleCard(id) {
     if (loadingCard !== id || ![view.next,view.proposal].includes(id)) return;
     currentCard = card;
     render();
-  } catch {
+  } catch (error) {
     if (loadingCard === id && [view.next,view.proposal].includes(id)) {
-      screen.replaceChildren(panel("Place unavailable", [button("Try again", () => loadGoogleCard(id))]));
+      screen.replaceChildren(error.status === 429
+        ? panel("Live search paused", [element("p", "Try sample places in a new room."), pageLink("Back to Blinder", "./")])
+        : panel("Place unavailable", [button("Try again", () => loadGoogleCard(id))]));
     }
   } finally {
     if (loadingCard === id) loadingCard = null;
@@ -810,6 +813,13 @@ async function loadGoogleCard(id) {
 function photoOf(place, className = "") {
   if (place.credits) {
     const media = element("div", undefined, "place-media");
+    if (place.illustrative) {
+      const options = {coffee:[15,17], brunch:[12,13,14,16], drinks:[18,19,20,21,22,23]};
+      const tiles = options[view.outing] ?? [0,1,2,3,4,5,6,7,8,9,10];
+      const index = Array.from(place.id).reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+      media.append(photoOf({photo:tiles[index % tiles.length]}, className),
+        element("small", "Sample photo · For illustration only", "map-credit"));
+    }
     if (place.image) {
       const img = element("img", undefined, className);
       img.src = place.image;
@@ -1363,6 +1373,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").ca
 render();
 if (!roomCode) request("./api/discovery").then(result => {
   liveDiscovery = result.live;
+  testingPlaces = result.test;
   refreshSourceNote();
 }).catch(() => {});
 openSampleFromHash();

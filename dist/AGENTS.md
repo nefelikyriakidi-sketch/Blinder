@@ -16,6 +16,7 @@ This folder contains the framework-free browser interface, shared round logic an
 - Use the original overlapping photos and explain how swipes produce a match. Keep the first screen focused on the outing and Where. Room name and nickname are optional for hosts.
 - Let the host confirm a centre and radius once with Leaflet. Never submit unconfirmed map edits. The lobby shows the saved choices and an optional Edit control. Display Google Places content only on the separate cards, with provider and author credits. Keep map tiles out of the service worker.
 - In new rooms, offer Pass and Like by swipe, button and arrow keys. The first unanimous like wins immediately. Preserve the earlier favorite and confirmation rules for rounds already in progress.
+- In local Maps Demo Key tests, distinguish live venue details from illustrative photos and show a restart path on quota exhaustion. Keep credential entry outside the PWA.
 - Use the same outing and radius for everyone. Only show matching demo venues inside the circle when using local data. Label the demo and its illustrative photos. Keep saved personal places separate from radius results.
 - Show a single directions action on the winner. Keep the Maps listing in Details. Use stable IDs for past winners.
 - Keep My friends, My rooms, My profile and Terms and privacy in the right-hand menu. My places is inside My profile. Put friends before discovery and use chat previews for rooms. Distinguish demo friends, scripted replies, simulated votes and sample history from signed-in activity.

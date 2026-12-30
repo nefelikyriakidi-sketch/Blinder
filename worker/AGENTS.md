@@ -7,7 +7,8 @@ Serve the Blinder PWA and synchronize shared rounds across browsers.
 ## Ownership
 
 - `index.js` validates room requests, authenticates individual participants by bearer key, and stores state in D1.
-- `places.js` uses the server secret `GOOGLE_PLACES_API_KEY` for nearby searches, place details and photos.
+- `places.js` handles Google searches and details. The local demo never requests Google photos or reviews. Keep production credentials separate and unset during testing.
+- `places-test.mjs` owns the local setup page and the in-memory request counter. Exclude its routes and credentials from the Sites build.
 - `profiles.js` uses Sites account identity for usernames, accepted friendships, and direct invites.
 - `archive.js` indexes saved rooms by signed-in member and serves summaries, chat history, and activity notifications.
 - `build.mjs` bundles the browser assets and shared round rules into the Sites Worker.
@@ -15,6 +16,7 @@ Serve the Blinder PWA and synchronize shared rounds across browsers.
 
 ## Local Contracts
 
+- Bind the preview to loopback. Only accept the confirmed unbilled Maps Demo Key on a same-origin POST to `/places-test`. Never use ambient paid credentials, persist the key, return it to the browser or log it. Count attempts before calling Google. Stop at 80 per server run or on Google quota exhaustion. New rounds fall back to local places. Never swap candidates mid-vote.
 - Use the room revision when writing to keep simultaneous votes consistent.
 - Validate the host’s area and outing when creating a room and keep both in its saved summary. Older rooms use sample venues and fall back to the mixed deck when the outing is absent.
 - Members can edit the room description after creation. Keep older saved place snapshots readable. Use the confirmed circle for new outings.
@@ -32,6 +34,7 @@ Serve the Blinder PWA and synchronize shared rounds across browsers.
 
 ## Verification
 
+- Run `node --test worker/places-test.test.mjs` on mocked responses. Verify the setup page stays local and that disconnect restores sample decks.
 - Run `node worker/build.mjs` from the repository root and check the generated Worker.
 - Check the outing filters, radius, empty results, missing photos and card access with mocked Google responses. Verify real results separately when credentials are available.
 - Verify a host and two guests can finish the same round without exposing individual votes.
